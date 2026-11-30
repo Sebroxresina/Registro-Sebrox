@@ -854,6 +854,13 @@ function pintarAgenda() {
   const h = hoyISO(), ch = choques();
   const ses = [];
   S.grupos.filter(g => fNivel === 'Todos' || g.nivel === fNivel).forEach(g => {
+    // Grupo sin nadie anotado: solo se muestra la próxima fecha como "lugar para arrancar", sin contar clase 2, 3…
+    const vacio = !S.alumnos.some(a => a.grupoId === g.id && OCUPAN.includes(a.estado)) && !S.config.cambios.some(c => c.grupoId === g.id);
+    if (vacio) {
+      const prox = fechasOrd(g).find(f => f >= h);
+      if (prox) ses.push({ f: prox, g, n: 1, total: fechasOrd(g).length, ini: g.inicio, libre: true });
+      return;
+    }
     fechasOrd(g).forEach((f, i, arr) => { if (verPasadas || f >= h) ses.push({ f, g, n: i + 1, total: arr.length, ini: g.inicio }); });
   });
   // Alumnos que cambiaron una fecha y ese día no vienen con ningún grupo: aparecen aparte
@@ -887,7 +894,7 @@ function pintarAgenda() {
     const pl = planClase(s.g.id, s.f), pp = pl.producto && productoDe(s.g.nivel, pl.producto);
     html += `<button type="button" class="ses${choca ? ' choque' : ''}" data-grupo="${s.g.id}">
       <div class="hora">${hhmm(s.g.inicio)} hs<small>a ${hhmm(s.g.fin)} hs</small></div>
-      <div class="info">${chipNivel(s.g.nivel)}<span>${s.total > 1 ? `Clase ${s.n} de ${s.total}` : 'Clase única'}${pl.producto ? ' · 🛠️ ' + esc(pl.producto) + (pp && pp.clases > 1 ? ` (clase ${Math.min(pp.clases, Number(pl.clase) || 1)} de ${pp.clases})` : '') : ''}${s.g.nota ? ' · ⚠️ ' + esc(s.g.nota) : ''}${choca ? ' · ⚠️ choca con otro grupo' : ''}${fuera.length ? ` · ${fuera.length} cambió de fecha` : ''}${vienen.length ? ' · viene ' + vienen.map(a => esc(a.nombre.split(' ')[0])).join(', ') + ' (cambio de fecha)' : ''}</span></div>
+      <div class="info">${chipNivel(s.g.nivel)}<span>${s.libre ? (s.total > 1 ? 'Arranca · todavía sin anotados' : 'Clase única · todavía sin anotados') : s.total > 1 ? `Clase ${s.n} de ${s.total}` : 'Clase única'}${pl.producto ? ' · 🛠️ ' + esc(pl.producto) + (pp && pp.clases > 1 ? ` (clase ${Math.min(pp.clases, Number(pl.clase) || 1)} de ${pp.clases})` : '') : ''}${s.g.nota ? ' · ⚠️ ' + esc(s.g.nota) : ''}${choca ? ' · ⚠️ choca con otro grupo' : ''}${fuera.length ? ` · ${fuera.length} cambió de fecha` : ''}${vienen.length ? ' · viene ' + vienen.map(a => esc(a.nombre.split(' ')[0])).join(', ') + ' (cambio de fecha)' : ''}</span></div>
       <div class="cupo ${lleno ? 'lleno' : ''}">${oc}/${s.g.cupo}<small>${lleno ? 'completo' : 'vienen'}</small></div>
     </button>`;
   });
