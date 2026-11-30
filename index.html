@@ -60,6 +60,7 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .e-Seña{background:#E3F1E7;color:var(--ok)}
 .e-Cuota{background:#D6EBDD;color:#1E5E39}
 .e-Baja{background:#F6DCDA;color:var(--warn)}
+.e-Terminó{background:#E3E8EF;color:#3C4C63}
 .btn{appearance:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;text-decoration:none;color:var(--ink)}
 .btn:hover{border-color:var(--gold)}
 .btn.primary{background:var(--brown);border-color:var(--brown);color:#FFEDC3}
@@ -311,6 +312,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
       <label class="f">Pago (seña o cuota)<textarea class="in" data-tpl="pago"></textarea></label>
       <label class="f">Recordatorio de cuota o saldo pendiente<textarea class="in" data-tpl="cuota"></textarea></label>
       <label class="f">Seguimiento después de la clase a la gorra<textarea class="in" data-tpl="seguimiento"></textarea></label>
+      <label class="f">Vuelta al taller después de terminar un nivel <span class="hint">(usa <span class="code">{siguiente}</span> y <span class="code">{proximosSiguiente}</span>)</span><textarea class="in" data-tpl="vuelve"></textarea></label>
       <div class="grid2">
         <label class="f">Dirección<input class="in" data-cfg="direccion"></label>
         <label class="f">Alias para pagos<input class="in" data-cfg="alias"></label>
@@ -370,7 +372,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
 const NIVELES = ['Clase a la gorra', 'Inicial', 'Intermedio', 'Avanzado', 'Etapa 1 intensiva', 'Etapa 2 intensiva'];
 const INTENSIVOS = ['Etapa 1 intensiva', 'Etapa 2 intensiva'];
 const NIVEL_CLASE = { 'Clase a la gorra': 'n-gorra', 'Inicial': 'n-ini', 'Intermedio': 'n-int', 'Avanzado': 'n-ava', 'Etapa 1 intensiva': 'n-e1', 'Etapa 2 intensiva': 'n-e2' };
-const ESTADOS = ['Interesado', 'Reservó', 'Seña pagada', 'Cuota pagada', 'Baja'];
+const ESTADOS = ['Interesado', 'Reservó', 'Seña pagada', 'Cuota pagada', 'Terminó nivel', 'Baja'];
 const OCUPAN = ['Reservó', 'Seña pagada', 'Cuota pagada'];   // estos estados ocupan lugar en el grupo
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const CONCEPTOS_IN = ['Seña', 'Inscripción', 'Cuota', 'Aporte clase a la gorra', 'Curso intensivo', 'Venta de insumos', 'Otro ingreso'];
@@ -413,6 +415,7 @@ const TPL_ORIG = {
   recordar: '¡Hola {nombre}! 👋 Te recordamos tu clase de {nivel} en SEBROX: {proxima}, de {horario}.\n📍 {direccion}\n\n¡Nos vemos! 🤎',
   pago: '¡Hola {nombre}! 👋 Para asegurar tu lugar en {nivel} ({fechas}, {horario}) podés transferir al alias {alias} y mandarnos el comprobante por acá. ¡Gracias! 🤎',
   cuota: '¡Hola {nombre}! 👋 Te escribo de SEBROX por el pago de {nivel}: queda un saldo de {saldo}. Podés transferir al alias {alias} y mandarnos el comprobante por acá. ¡Gracias! 🤎',
+  vuelve: '¡Hola {nombre}! 👋 ¿Cómo estás? Te escribo de SEBROX 🤎 Ya se viene tu vuelta al taller: te espera el nivel {siguiente}. Próximas fechas: {proximosSiguiente}. ¿Te reservo un lugar?',
   seguimiento: '¡Hola {nombre}! 👋 Gracias por venir a la clase de SEBROX 🤎 ¿Qué te pareció? Si te quedaron ganas de seguir, arranca el nivel Inicial: encapsulado de vinilo de 30x40, dos clases por mes. Próximos grupos: {proximosInicial}. ¿Te reservo un lugar?'
 };
 // Insumos (se compran por presentación) y productos de cada nivel. Precios y cantidades se completan desde Administración.
@@ -462,6 +465,7 @@ function normalizarConfig() {
   if (!Array.isArray(S.config.fijos)) S.config.fijos = FIJOS_ORIG.map(x => ({ ...x }));
   if (!S.config.origenes || typeof S.config.origenes !== 'object' || Array.isArray(S.config.origenes)) S.config.origenes = {};
   if (!S.config.viaGorra || typeof S.config.viaGorra !== 'object' || Array.isArray(S.config.viaGorra)) S.config.viaGorra = {};
+  if (!S.config.terminos || typeof S.config.terminos !== 'object' || Array.isArray(S.config.terminos)) S.config.terminos = {};
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -519,13 +523,14 @@ const pagadoDe = a => rol === 'dueño' || !conectado()
 // En los niveles mensuales se cobra una cuota por cada mes con clases (hasta el mes actual), más la inscripción
 const MENSUALES = ['Inicial', 'Intermedio', 'Avanzado'];
 function mesesACobrar(a) {
-  const mesHoy = hoyISO().slice(0, 7), mesAlta = String(a.alta || '').slice(0, 7);
+  const t = a.estado === 'Terminó nivel' ? terminoDe(a) : null;
+  const mesHoy = t && t.fecha.slice(0, 7) < hoyISO().slice(0, 7) ? t.fecha.slice(0, 7) : hoyISO().slice(0, 7), mesAlta = String(a.alta || '').slice(0, 7);
   const meses = new Set(fechasAlumno(a).map(f => f.slice(0, 7)).filter(m => m <= mesHoy && (!mesAlta || m >= mesAlta)));
   return Math.max(1, meses.size);
 }
 function esperadoDe(a) {
   const g = grupoPorId(a.grupoId);
-  if (!g || !OCUPAN.includes(a.estado)) return 0;
+  if (!g || !(OCUPAN.includes(a.estado) || a.estado === 'Terminó nivel')) return 0;
   const p = S.config.precios[g.nivel] || { insc: 0, cuota: 0 };
   const meses = MENSUALES.includes(g.nivel) ? mesesACobrar(a) : 1;
   return (Number(p.insc) || 0) + (Number(p.cuota) || 0) * meses;
@@ -536,11 +541,11 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla guarda precios, materiales, insumos, productos, clases y cambios de fecha.
 // Los pases de grupo viajan adentro de "cambios" (marcados con tipo: 'pase') porque la planilla no conoce otra clave.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra', 'terminos'];
 // Los gastos fijos y el origen de cada alumno también viajan adentro de "cambios" (tipo: 'extra')
 function configParaEnviar() {
-  const { pases, fijos, origenes, viaGorra, ...resto } = S.config;
-  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {} };
+  const { pases, fijos, origenes, viaGorra, terminos, ...resto } = S.config;
+  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {}, terminos: terminos || {} };
   return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' })), extra] };
 }
 function desempacarConfig(cfg) {
@@ -551,7 +556,7 @@ function desempacarConfig(cfg) {
     const ps = cfg.cambios.filter(c => c && c.tipo === 'pase');
     if (ps.length) cfg.pases = ps.map(({ tipo, ...p }) => p);
     const ex = cfg.cambios.find(c => c && c.tipo === 'extra');
-    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; }
+    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; if (ex.terminos && typeof ex.terminos === 'object') cfg.terminos = ex.terminos; }
     cfg.cambios = cfg.cambios.filter(c => !(c && (c.tipo === 'pase' || c.tipo === 'extra')));
   }
   return cfg;
@@ -631,6 +636,62 @@ function ingresoClase(nivel) {
   return cuota / 2;
 }
 
+/* ---------- Terminó el nivel: anotarlo en el siguiente o dejarlo para más adelante ---------- */
+const SIGUIENTE = { 'Clase a la gorra': 'Inicial', 'Inicial': 'Intermedio', 'Intermedio': 'Avanzado', 'Avanzado': 'Avanzado', 'Etapa 1 intensiva': 'Intermedio', 'Etapa 2 intensiva': 'Avanzado' };
+const terminoDe = a => (S.config.terminos || {})[a.id] || null;
+const nombreMes = ym => { const [y, m] = ym.split('-'); return `${MESES[+m - 1]}${y !== hoyISO().slice(0, 4) ? ' ' + y : ''}`; };
+function mesMas(n) { const d = dateOf(hoyISO().slice(0, 7) + '-01'); d.setMonth(d.getMonth() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function gruposFuturos(nivel) {
+  const h = hoyISO();
+  return S.grupos.filter(g => g.nivel === nivel && fechasOrd(g).some(f => f >= h))
+    .sort((x, y) => (ocupados(x) >= x.cupo) - (ocupados(y) >= y.cupo) || (fechasOrd(x).find(f => f >= h) || '').localeCompare(fechasOrd(y).find(f => f >= h) || '') || x.inicio.localeCompare(y.inicio));
+}
+function proximosNivel(nivel) {
+  const h = hoyISO(), gs = gruposFuturos(nivel).filter(g => ocupados(g) < g.cupo).slice(0, 3);
+  if (!gs.length) return 'te aviso apenas abramos fechas nuevas';
+  const l = gs.map(g => { const f = fechasOrd(g).find(x => x >= h); return `${diaDe(f)} ${corta(f)} de ${horario(g)}`; });
+  return l.length > 1 ? l.slice(0, -1).join(', ') + ' o ' + l[l.length - 1] : l[0];
+}
+// ¿Ya se anotó en otro grupo después de terminar?
+const yaVolvio = a => { const t = terminoDe(a); return S.alumnos.some(o => mismaPersona(a, o) && OCUPAN.includes(o.estado) && String(o.alta || '') > (t ? t.fecha : '')); };
+function marcarTermino(a, datos) {
+  a.estado = 'Terminó nivel'; a.act = new Date().toISOString();
+  S.config.terminos[a.id] = { fecha: hoyISO(), ...datos };
+  guardarLocal(); enviar({ action: 'guardarAlumno', data: a }); guardarConfig();
+}
+function anotarSiguiente(alId, gid) {
+  const a = S.alumnos.find(x => x.id === alId); if (!a) return;
+  const t = terminoDe(a), g = grupoPorId(a.grupoId);
+  hojaAlumno('', gid || '', { nombre: a.nombre, tel: a.tel, edad: a.edad || '', domicilio: a.domicilio || '', origen: origenDe(a), viaGorra: vinoDeGorra(a) ? 'si' : '',
+    notas: `Terminó ${g ? g.nivel : 'el nivel'}${t ? ' el ' + corta(t.fecha) : ''}.`, terminaId: a.estado === 'Terminó nivel' ? '' : a.id, aviso: `Se anota en el nivel siguiente con los datos de ${esc(a.nombre.split(' ')[0])}. Revisá el grupo y tocá <b>Anotar</b>.` });
+}
+function hojaTermino(alId, nivelElegido) {
+  const a = S.alumnos.find(x => x.id === alId), g = a && grupoPorId(a.grupoId);
+  if (!a || !g) return;
+  const t = terminoDe(a) || {}, nivel = nivelElegido || t.nivel || SIGUIENTE[g.nivel] || 'Intermedio', h = hoyISO();
+  const gs = gruposFuturos(nivel);
+  const meses = [1, 2, 3, 4, 5, 6].map(mesMas), mesSel = t.vuelve || mesMas(2);
+  abrirHoja(`${cabecera(`${esc(a.nombre.split(' ')[0])} terminó ${esc(g.nivel)}`)}
+    <p class="sub">Elegí qué sigue. Sus pagos y su historial en ${esc(g.nivel)} quedan como están, y deja de ocupar lugar en ese grupo.</p>
+    <label class="f">Nivel que sigue<select class="in" id="term-nivel" data-no-focus="1">${NIVELES.filter(n => n !== 'Clase a la gorra').map(n => `<option ${n === nivel ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <h2>Anotarlo ya en un grupo de ${esc(nivel)}</h2>
+    <div class="card" style="padding:4px 14px">${gs.length ? gs.map(x => { const f = fechasOrd(x).find(y => y >= h), lleno = ocupados(x) >= x.cupo;
+      return `<div class="al"><div><div class="nm">${esc(cap(diaDe(f)))} ${corta(f)} · ${horario(x)}</div><div class="det">${ocupados(x)} de ${x.cupo} lugares${lleno ? ' · <b style="color:var(--warn)">completo</b>' : ''}</div></div><div class="acts"><button type="button" class="btn sm ${lleno ? '' : 'primary'}" data-anotar-sig="${a.id}|${x.id}">Anotar acá</button></div></div>`; }).join('')
+      : `<div class="empty">No hay grupos de ${esc(nivel)} con fechas por delante. Creá uno en Administración o elegí "Vuelve más adelante".</div>`}</div>
+    <h2>Vuelve más adelante</h2>
+    <div class="card">
+      <p class="hint" style="margin-top:0">Por ejemplo, se va de vacaciones y vuelve en febrero. Ese mes te aparece en "Para hacer" para escribirle con las fechas de ${esc(nivel)}.</p>
+      <div class="row"><select class="in" id="term-mes" style="flex:1">${meses.map(m => `<option value="${m}" ${m === mesSel ? 'selected' : ''}>Vuelve en ${nombreMes(m)}</option>`).join('')}</select><button type="button" class="btn primary" data-pausa="${a.id}">Guardar</button></div>
+    </div>
+    <div class="row" style="margin-top:12px">${a.estado === 'Terminó nivel' ? '' : `<button type="button" class="btn ghost" data-solo-termino="${a.id}">Solo marcar que terminó</button>`}<button type="button" class="btn ghost" data-edit-al="${a.id}">Volver</button></div>`);
+  $('#term-nivel').addEventListener('change', e => hojaTermino(a.id, e.target.value));
+}
+function listaVuelven() {
+  const mes = hoyISO().slice(0, 7);
+  return S.alumnos.filter(a => { const t = terminoDe(a); return a.estado === 'Terminó nivel' && t && t.vuelve && t.vuelve <= mes && !yaVolvio(a); })
+    .map(a => { const t = terminoDe(a); return { a, k: 'vue|' + a.id + '|' + t.vuelve, det: `Vuelve en ${nombreMes(t.vuelve)} · sigue ${t.nivel}` }; });
+}
+
 /* ---------- Avisos ya mandados (se guardan en este dispositivo) ---------- */
 const LS_AVISOS = 'sebrox-gestion-avisos';
 const avisos = store.get(LS_AVISOS, {});
@@ -652,7 +713,7 @@ function listaRecordar() {
 }
 function listaCuotas() {
   const mes = hoyISO().slice(0, 7);
-  return S.alumnos.filter(a => { const g = grupoPorId(a.grupoId); return g && grupoActivo(g) && OCUPAN.includes(a.estado) && saldoDe(a) > 0; })
+  return S.alumnos.filter(a => { const g = grupoPorId(a.grupoId); return g && ((grupoActivo(g) && OCUPAN.includes(a.estado)) || a.estado === 'Terminó nivel') && saldoDe(a) > 0; })
     .map(a => ({ a, k: 'cuo|' + a.id + '|' + mes, det: `Debe ${plata(saldoDe(a))}` }));
 }
 function listaSeguimiento() {
@@ -669,7 +730,8 @@ function listaSeguimiento() {
 const TODOS = {
   rec: { t: 'Recordar la clase de mañana', d: 'A los que tienen clase mañana', tpl: 'recordar', lista: listaRecordar },
   cuo: { t: 'Cobrar cuotas y saldos', d: 'A los que deben algo, una vez por mes', tpl: 'cuota', lista: listaCuotas },
-  seg: { t: 'Seguimiento de la clase a la gorra', d: 'Ofrecerles el nivel Inicial a los que vinieron', tpl: 'seguimiento', lista: listaSeguimiento }
+  seg: { t: 'Seguimiento de la clase a la gorra', d: 'Ofrecerles el nivel Inicial a los que vinieron', tpl: 'seguimiento', lista: listaSeguimiento },
+  vue: { t: 'Vuelven al taller', d: 'Terminaron un nivel y este mes vuelven al siguiente', tpl: 'vuelve', lista: listaVuelven }
 };
 function todoHTML() {
   const items = Object.entries(TODOS).map(([k, t]) => { const l = t.lista(); return { k, t, total: l.length, pend: l.filter(x => !avisos[x.k]).length }; }).filter(x => x.total);
@@ -683,7 +745,7 @@ function hojaTodo(tipo) {
     <p class="sub">El botón de WhatsApp abre el chat con el mensaje ya escrito; vos solo tocás enviar. Queda marcado en este dispositivo.</p>
     <div class="card" style="padding:4px 14px">${l.length ? l.map(x => { const g = grupoPorId(x.a.grupoId), hecho = avisos[x.k]; return `<div class="al${hecho ? ' hecho' : ''}">
       <div><div class="nm">${esc(x.a.nombre)}</div><div class="det">${g ? esc(g.nivel) + ' · ' : ''}${esc(x.det)}</div>${hecho ? `<div style="margin-top:4px"><span class="e-chip">✓ Escrito el ${corta(hecho)}</span></div>` : ''}</div>
-      <div class="acts">${tipo === 'seg' ? pasarBtn(x.a) : ''}<button type="button" class="btn sm wa" data-aviso="${tipo}|${x.a.id}|${esc(x.k)}">${hecho ? 'Otra vez' : 'WhatsApp'}</button>${hecho ? '' : `<button type="button" class="iconbtn" data-aviso-ok="${tipo}|${esc(x.k)}" title="Marcar como hecho sin escribir" aria-label="Marcar como hecho">✓</button>`}</div></div>`; }).join('')
+      <div class="acts">${tipo === 'seg' ? pasarBtn(x.a) : ''}${tipo === 'vue' ? `<button type="button" class="btn sm pago" data-anotar-sig="${x.a.id}|">→ ${esc(terminoDe(x.a).nivel)}</button>` : ''}<button type="button" class="btn sm wa" data-aviso="${tipo}|${x.a.id}|${esc(x.k)}">${hecho ? 'Otra vez' : 'WhatsApp'}</button>${hecho ? '' : `<button type="button" class="iconbtn" data-aviso-ok="${tipo}|${esc(x.k)}" title="Marcar como hecho sin escribir" aria-label="Marcar como hecho">✓</button>`}</div></div>`; }).join('')
       : '<div class="empty">No hay nadie en esta lista.</div>'}</div>
     <p class="hint">El mensaje se cambia en Administración → Mensajes de WhatsApp.</p>`);
 }
@@ -790,7 +852,7 @@ const yaPagoInsc = a => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.
 // Botón chico para las listas: "$ Cuota" o el tilde si ya pagó este mes
 function cuotaBtn(a) {
   const g = grupoPorId(a.grupoId);
-  if (!g || a.estado === 'Baja') return '';
+  if (!g || a.estado === 'Baja' || (a.estado === 'Terminó nivel' && !saldoDe(a))) return '';
   const c = conceptoCuota(g.nivel);
   if (MENSUALES.includes(g.nivel) && pagoDelMes(a, c.concepto)) return `<span class="e-chip ok-chip">✓ ${c.txt} ${mesNombre(hoyISO()).slice(0, 3)}.</span>`;
   return `<button type="button" class="btn sm pago" data-cuota="${a.id}" aria-label="Registrar ${c.txt.toLowerCase()} de ${esc(a.nombre)}">$ ${c.txt}</button>`;
@@ -848,7 +910,8 @@ function llenar(tpl, a) {
   const g = grupoPorId(a.grupoId) || { nivel: '', fechas: [], inicio: '', fin: '', link: '' };
   const tiene = !!grupoPorId(a.grupoId);
   const vals = { nombre: (a.nombre || '').split(' ')[0], nivel: g.nivel, fechas: tiene ? fechasTextoAlumno(a) : fechasTexto(g), horario: g.inicio ? horario(g) : '', proxima: tiene ? proximaAlumno(a) : proxima(g), direccion: CFG.direccion, alias: CFG.alias, link: g.link || '',
-    saldo: plata(saldoDe(a)), proximosInicial: proximosInicial() };
+    saldo: plata(saldoDe(a)), proximosInicial: proximosInicial(),
+    siguiente: (terminoDe(a) || {}).nivel || SIGUIENTE[g.nivel] || '', proximosSiguiente: proximosNivel((terminoDe(a) || {}).nivel || SIGUIENTE[g.nivel] || 'Intermedio') };
   return tpl.replace(/\{(\w+)\}/g, (m, k) => (k in vals ? vals[k] : m));
 }
 function abrirWa(a, texto) {
@@ -954,7 +1017,7 @@ function pintarAlumnos() {
   const porNombre = {};
   S.alumnos.forEach(a => { const k = norm(a.nombre); if (k) (porNombre[k] = porNombre[k] || []).push(a); });
   // El que vino a la gorra y después se anotó en un nivel no es un repetido
-  const dups = Object.values(porNombre).filter(x => x.filter(esGorra).length > 1 || x.filter(a => !esGorra(a)).length > 1);
+  const dups = Object.values(porNombre).map(x => x.filter(a => !['Baja', 'Terminó nivel'].includes(a.estado))).filter(x => x.filter(esGorra).length > 1 || x.filter(a => !esGorra(a)).length > 1);
   $('#al-dup').innerHTML = dups.length ? `<div class="alert soft"><b>Posibles repetidos:</b> ${dups.map(x => `${esc(x[0].nombre)} (${x.length} veces)`).join(', ')}. Si es la misma persona que viene otro día, borrá el repetido y usá "Cambiar fecha" en su ficha.</div>` : '';
   $('#al-list').innerHTML = lista.length ? lista.map(a => {
     const g = grupoPorId(a.grupoId);
@@ -962,7 +1025,7 @@ function pintarAlumnos() {
       <div><div class="nm">${esc(a.nombre)}</div>
         <div class="det">${g ? esc(g.nivel) + ' · ' + esc(fechasTextoAlumno(a)) + ' · ' + horario(g) : 'Sin grupo'}${cambiosDe(a).length ? ' · <span class="cambio">cambió fecha</span>' : ''}</div>
         ${a.edad || a.domicilio ? `<div class="det">${[a.edad ? esc(a.edad) + ' años' : '', esc(a.domicilio || '')].filter(Boolean).join(' · ')}</div>` : ''}
-        <div class="row" style="margin-top:5px">${chipEstado(a.estado)}${viaChip(a)}${pagadoDe(a) ? `<span class="e-chip">Pagó ${plata(pagadoDe(a))}</span>` : ''}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</div></div>
+        <div class="row" style="margin-top:5px">${chipEstado(a.estado)}${a.estado === 'Terminó nivel' && terminoDe(a) && terminoDe(a).vuelve && !yaVolvio(a) ? `<span class="e-chip">Vuelve en ${nombreMes(terminoDe(a).vuelve)}</span>` : ''}${viaChip(a)}${pagadoDe(a) ? `<span class="e-chip">Pagó ${plata(pagadoDe(a))}</span>` : ''}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</div></div>
       <div class="acts">
         ${cuotaBtn(a)}
         <button type="button" class="btn sm wa" data-wa="${a.id}" aria-label="Escribir a ${esc(a.nombre)} por WhatsApp">WhatsApp</button>
@@ -1065,7 +1128,8 @@ function hojaAlumno(id, grupoId, previo) {
   const viaSel = id ? ((S.config.viaGorra || {})[a.id] || '') : (pre.viaGorra || '');
   abrirHoja(`${cabecera(id ? 'Editar alumno' : 'Anotar alumno')}
     <form id="f-al">
-      ${pre.nombre ? '<div class="alert ok-alert">Se anota en Inicial con los datos de la clase a la gorra. Revisá el grupo y tocá <b>Anotar</b>.</div>' : ''}
+      ${id && a.estado === 'Terminó nivel' ? (() => { const t = terminoDe(a) || {}; return `<div class="alert soft"><b>🎓 Terminó ${esc((grupoPorId(a.grupoId) || {}).nivel || 'el nivel')}${t.fecha ? ' el ' + corta(t.fecha) : ''}.</b>${t.vuelve ? ` Vuelve en ${nombreMes(t.vuelve)} a ${esc(t.nivel)}.` : ''}${yaVolvio(a) ? ' Ya está anotado en otro grupo.' : ''}<div class="row" style="margin-top:8px">${yaVolvio(a) ? '' : `<button type="button" class="btn sm pago" data-anotar-sig="${a.id}|">→ Anotar en ${esc(t.nivel || SIGUIENTE[(grupoPorId(a.grupoId) || {}).nivel] || 'el nivel siguiente')}</button>`}<button type="button" class="btn sm" data-termino="${a.id}">Cambiar</button></div></div>`; })() : ''}
+      ${pre.nombre ? `<div class="alert ok-alert">${pre.aviso || 'Se anota en Inicial con los datos de la clase a la gorra. Revisá el grupo y tocá <b>Anotar</b>.'}</div>` : ''}
       <label class="f">Nombre y apellido<input class="in" name="nombre" required value="${esc(a.nombre)}" autocomplete="off"></label>
       <div class="grid2">
         <label class="f">WhatsApp<input class="in" name="tel" inputmode="tel" placeholder="11 2345 6789" value="${esc(a.tel)}"></label>
@@ -1094,7 +1158,7 @@ function hojaAlumno(id, grupoId, previo) {
       <p class="hint" id="al-aviso"></p>
       <div class="row" style="margin-top:6px">
         <button type="submit" class="btn primary">${id ? 'Guardar cambios' : 'Anotar'}</button>
-        ${id ? `${pasarBtn(a)}<button type="button" class="btn wa" data-wa="${a.id}">WhatsApp</button><span class="spacer"></span><button type="button" class="btn danger" data-borrar-al="${a.id}">Borrar</button>` : ''}
+        ${id ? `${pasarBtn(a)}${!esGorra(a) && grupoPorId(a.grupoId) && OCUPAN.includes(a.estado) ? `<button type="button" class="btn" data-termino="${a.id}">🎓 Terminó el nivel</button>` : ''}<button type="button" class="btn wa" data-wa="${a.id}">WhatsApp</button><span class="spacer"></span><button type="button" class="btn danger" data-borrar-al="${a.id}">Borrar</button>` : ''}
       </div>
     </form>`);
   const f = $('#f-al');
@@ -1117,6 +1181,10 @@ function hojaAlumno(id, grupoId, previo) {
     let cambioCfg = false;
     if ((f.origen.value || '') !== origenDe(datos)) { if (f.origen.value) S.config.origenes[datos.id] = f.origen.value; else delete S.config.origenes[datos.id]; cambioCfg = true; }
     if ((f.via.value || '') !== ((S.config.viaGorra || {})[datos.id] || '')) { if (f.via.value) S.config.viaGorra[datos.id] = f.via.value; else delete S.config.viaGorra[datos.id]; cambioCfg = true; }
+    // Terminó el nivel: desde el formulario (estado) o porque se lo anotó en el nivel siguiente
+    if (datos.estado === 'Terminó nivel' && !terminoDe(datos)) { S.config.terminos[datos.id] = { fecha: hoyISO(), nivel: SIGUIENTE[(grupoPorId(datos.grupoId) || {}).nivel] || '' }; cambioCfg = true; }
+    if (datos.estado !== 'Terminó nivel' && terminoDe(datos) && id) { delete S.config.terminos[datos.id]; cambioCfg = true; }
+    if (!id && pre.terminaId) { const viejo = S.alumnos.find(x => x.id === pre.terminaId); if (viejo && viejo.estado !== 'Terminó nivel') { marcarTermino(viejo, { nivel: (grupoPorId(datos.grupoId) || {}).nivel || '' }); cambioCfg = false; } }
     if (cambioCfg) guardarConfig();
     const cobro = !id && f.cobro ? parseInt(f.cobro.value.replace(/\D/g, ''), 10) || 0 : 0;
     if (cobro > 0) guardarMov({ id: nuevoId('m-'), fecha: hoyISO(), tipo: 'ingreso', concepto: f.cobroConcepto.value, monto: cobro, medio: f.cobroMedio.value, nota: '', alumnoId: datos.id, grupoId: datos.grupoId });
@@ -1802,6 +1870,15 @@ document.addEventListener('click', e => {
   if ('extender' in d) return hojaExtender();
   if ('fijos' in d) return hojaFijos();
   if (d.pasarIni) return pasarAInicial(d.pasarIni);
+  if (d.termino) return hojaTermino(d.termino);
+  if (d.anotarSig) { const [alId, gid] = d.anotarSig.split('|'), a = S.alumnos.find(x => x.id === alId); if (!a) return;
+    const niv = (terminoDe(a) || {}).nivel || ($('#term-nivel') && $('#term-nivel').value) || SIGUIENTE[(grupoPorId(a.grupoId) || {}).nivel];
+    return anotarSiguiente(alId, gid || (gruposFuturos(niv).find(g => ocupados(g) < g.cupo) || gruposFuturos(niv)[0] || {}).id); }
+  if (d.pausa) { const a = S.alumnos.find(x => x.id === d.pausa); if (!a) return;
+    marcarTermino(a, { nivel: $('#term-nivel').value, vuelve: $('#term-mes').value }); cerrarHoja(); pintar();
+    return toast(`${a.nombre.split(' ')[0]} vuelve en ${nombreMes($('#term-mes') ? $('#term-mes').value : terminoDe(a).vuelve)}: ese mes te aparece en Para hacer.`); }
+  if (d.soloTermino) { const a = S.alumnos.find(x => x.id === d.soloTermino); if (!a) return;
+    marcarTermino(a, { nivel: $('#term-nivel').value }); cerrarHoja(); pintar(); return toast(`${a.nombre.split(' ')[0]} quedó como "Terminó nivel".`); }
   if ('extenderOk' in d) return aplicarExtender();
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
