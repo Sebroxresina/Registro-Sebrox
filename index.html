@@ -1787,7 +1787,11 @@ function aplicarDrive(j) {
       const local = S.config; S.config = desempacarConfig(j.config);
       // Si la planilla todavía no tiene insumos/productos, se conservan los de este equipo y se suben
       let faltaban = false;
-      CLAVES_EXTRA.forEach(k => { if (S.config[k] === undefined && local && local[k] !== undefined) { S.config[k] = local[k]; faltaban = true; } });
+      CLAVES_EXTRA.forEach(k => {
+        if (S.config[k] !== undefined || !local || local[k] === undefined) return;
+        S.config[k] = local[k];
+        if (!(Array.isArray(local[k]) && !local[k].length)) faltaban = true;
+      });
       normalizarConfig();
       if (faltaban) enviar({ action: 'guardarConfig', data: configParaEnviar() });
     }
@@ -1802,22 +1806,33 @@ function aplicarDrive(j) {
   guardarLocal();
 }
 let enCurso = false;
-async function vaciarCola() {
-  if (!conectado() || enCurso || !cola.length) { pintarSync(); return; }
+const NOMBRE_OP = { guardarConfig: 'la configuración', guardarGrupo: 'un grupo', guardarAlumno: 'un alumno', guardarMov: 'un cobro o gasto', borrarMov: 'el borrado de un movimiento', borrarAlumno: 'el borrado de un alumno', borrarGrupo: 'el borrado de un grupo' };
+let colaPromesa = null;
+// Si ya se está subiendo, se espera a que termine (antes avisaba "no se pudo conectar" aunque estaba subiendo)
+function vaciarCola() {
+  if (enCurso && colaPromesa) return colaPromesa;
+  colaPromesa = vaciarColaYa(); return colaPromesa;
+}
+async function vaciarColaYa() {
+  if (!conectado() || !cola.length) { pintarSync(); return; }
   enCurso = true; syncEstado = 'guardando'; pintarSync();
   try {
     let ultima = null;
     while (cola.length) {
-      try { ultima = await llamar(cola[0]); }
+      const op = cola[0];
+      try { ultima = await llamar(op); }
       catch (e) {
+        op.intentos = (op.intentos || 0) + 1; store.set(LS_COLA, cola);
         if (e.message === 'permiso') toast('Eso solo se puede hacer con la clave del panel.');
         else if (e.message === 'clave' && rol === 'dueño') { panelClave = ''; rol = 'equipo'; store.set('sebrox-gestion-panel', ''); continue; }
-        else if (e.servidor && cola[0].action === 'guardarConfig') toast('La planilla no aceptó la configuración (' + e.message + '). Quedó guardada en este celular.');
+        // Un rechazo de la planilla no se arregla reintentando: se saltea para no trabar el resto de los cambios
+        else if (e.servidor) toast(`La planilla no aceptó ${NOMBRE_OP[op.action] || 'un cambio'} (${e.message}). El resto se sigue subiendo.`);
+        else if (e.message === 'respuesta' && op.intentos >= 3) toast(`La planilla falló 3 veces con ${NOMBRE_OP[op.action] || 'un cambio'}; lo salteo para que se suba el resto.`);
         else throw e;
       }
       cola.shift(); store.set(LS_COLA, cola);
     }
-    syncEstado = ''; if (ultima) { aplicarDrive(ultima); pintar(); }
+    syncEstado = ''; ultimoError = ''; if (ultima) { aplicarDrive(ultima); pintar(); }
   } catch (e) { syncEstado = 'error'; ultimoError = explicarError(e); }
   enCurso = false; pintarSync();
 }
