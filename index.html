@@ -1532,6 +1532,10 @@ function pintarPanel() {
   const conLugar = S.alumnos.filter(a => OCUPAN.includes(a.estado) && activos.some(g => g.id === a.grupoId));
   const porCobrar = conLugar.reduce((t, a) => t + saldoDe(a), 0);
   const cupoTot = activos.reduce((t, g) => t + g.cupo, 0), ocupTot = activos.reduce((t, g) => t + Math.min(g.cupo, ocupados(g)), 0);
+  // Lugares separados: niveles mensuales e intensivos por un lado, clase a la gorra por otro
+  const lugares = gs => ({ cupo: gs.reduce((t, g) => t + g.cupo, 0), oc: gs.reduce((t, g) => t + Math.min(g.cupo, ocupados(g)), 0), n: gs.length });
+  const lugMens = lugares(activos.filter(g => g.nivel !== 'Clase a la gorra')), lugGorra = lugares(activos.filter(g => g.nivel === 'Clase a la gorra'));
+  const pct = x => x.cupo ? Math.round(x.oc / x.cupo * 100) : 0;
   const libresPlata = activos.reduce((t, g) => t + Math.max(0, g.cupo - ocupados(g)) * precioNivel(g.nivel), 0);
   const interesados = S.alumnos.filter(a => a.estado === 'Interesado').length;
   const periodo = fPeriodo === 'Todo' ? 'desde el inicio' : fPeriodo.toLowerCase();
@@ -1557,7 +1561,8 @@ function pintarPanel() {
       <div class="kpi"><small>Gastos · ${periodo}</small><b>${plata(gastos)}</b><span>${(n => n + (n === 1 ? ' gasto' : ' gastos'))(movs.filter(m => m.tipo === 'gasto').length)}</span></div>
       <div class="kpi"><small>Resultado · ${periodo}</small><b style="color:${cobrado - gastos < 0 ? 'var(--warn)' : 'var(--ink)'}">${cobrado - gastos < 0 ? '−' : ''}${plata(Math.abs(cobrado - gastos))}</b><span>cobrado menos gastos</span></div>
       <div class="kpi"><small>Falta cobrar</small><b>${plata(porCobrar)}</b><span>${pendientes.length} alumno${pendientes.length === 1 ? '' : 's'} con saldo</span></div>
-      <div class="kpi"><small>Lugares ocupados</small><b>${ocupTot} de ${cupoTot}</b><span>${cupoTot ? Math.round(ocupTot / cupoTot * 100) : 0}% en grupos con clases por delante</span></div>
+      <div class="kpi"><small>Lugares · mensuales e intensivos</small><b>${lugMens.oc} de ${lugMens.cupo}</b><span>${pct(lugMens)}% · ${lugMens.n} grupo${lugMens.n === 1 ? '' : 's'} con clases por delante</span></div>
+      <div class="kpi"><small>Lugares · clase a la gorra</small><b>${lugGorra.oc} de ${lugGorra.cupo}</b><span>${pct(lugGorra)}% · ${lugGorra.n} fecha${lugGorra.n === 1 ? '' : 's'} por delante</span></div>
       <div class="kpi"><small>Si se llenan los lugares libres</small><b>${plata(libresPlata)}</b><span>${cupoTot - ocupTot} lugares · ${interesados} interesado${interesados === 1 ? '' : 's'} para seguir</span></div>
     </div>
 
