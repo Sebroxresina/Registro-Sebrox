@@ -69,6 +69,8 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .btn.danger{color:var(--warn);border-color:#E9B9B5;background:transparent}
 .btn.sm{min-height:36px;padding:6px 10px;font-size:13px;border-radius:10px}
 .btn.block{width:100%}
+.btn.pago{background:#EAF4EA;border-color:#B9D9B9;color:#245C2A;font-weight:700}
+.ok-chip{background:#EAF4EA;color:#245C2A}
 .iconbtn{appearance:none;border:0;background:none;cursor:pointer;padding:8px;border-radius:10px;min-width:40px;min-height:40px;color:var(--muted)}
 .iconbtn:hover{background:#F3E7D0}
 .filters{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
@@ -228,6 +230,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <h1>Agenda</h1>
     <p class="sub">Próximas clases de todos los grupos. Tocá una para ver quiénes vienen y escribirles.</p>
     <div id="agenda-choques"></div>
+    <button type="button" class="btn sm block" data-extender style="margin:6px 0 4px">📅 Repetir el calendario 2 meses</button>
     <div id="agenda-todo"></div>
     <div class="filters" id="agenda-f"></div>
     <div id="agenda-list"></div>
@@ -278,6 +281,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <div id="adm-choques"></div>
     <div id="adm-grupos"></div>
     <button type="button" class="btn primary block" id="btn-nuevo-grupo">+ Nuevo grupo</button>
+    <button type="button" class="btn block" data-extender style="margin-top:8px">📅 Repetir el calendario 2 meses</button>
 
     <h2>Precios</h2>
     <div class="card">
@@ -444,6 +448,7 @@ function normalizarConfig() {
   });
   if (!S.config.clases || typeof S.config.clases !== 'object' || Array.isArray(S.config.clases)) S.config.clases = {};
   if (!Array.isArray(S.config.cambios)) S.config.cambios = [];
+  if (!Array.isArray(S.config.pases)) S.config.pases = [];
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -470,10 +475,13 @@ const diaDe = iso => DIAS[dateOf(iso).getDay()];
 const hhmm = t => { const [h, m] = String(t || '').split(':'); return m && m !== '00' ? `${+h}:${m}` : `${+h}`; };
 const horario = g => `${hhmm(g.inicio)} a ${hhmm(g.fin)} hs`;
 const fechasOrd = g => (g.fechas || []).slice().sort();
+const diasEntre = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
 function fechasTexto(g) {
   const f = fechasOrd(g);
   if (!f.length) return 'sin fechas';
   const mismoDia = f.every(x => diaDe(x) === diaDe(f[0]));
+  // Grupos que siguen mes a mes: se resume para que no quede una lista larga
+  if (f.length > 3 && mismoDia && f.every((x, i) => !i || diasEntre(f[i - 1], x) === 14)) return `${diaDe(f[0])} cada 15 días, del ${corta(f[0])} al ${corta(f[f.length - 1])}`;
   const lista = f.map(x => (mismoDia ? '' : diaDe(x) + ' ') + corta(x));
   const unidas = lista.length > 1 ? lista.slice(0, -1).join(', ') + ' y ' + lista[lista.length - 1] : lista[0];
   return mismoDia ? `${diaDe(f[0])} ${unidas}` : unidas;
@@ -495,11 +503,19 @@ const plata = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
 const pagadoDe = a => rol === 'dueño' || !conectado()
   ? S.movs.filter(m => m.tipo === 'ingreso' && m.alumnoId === a.id).reduce((t, m) => t + (Number(m.monto) || 0), 0)
   : Number(S.pagados[a.id]) || 0;
+// En los niveles mensuales se cobra una cuota por cada mes con clases (hasta el mes actual), más la inscripción
+const MENSUALES = ['Inicial', 'Intermedio', 'Avanzado'];
+function mesesACobrar(a) {
+  const mesHoy = hoyISO().slice(0, 7), mesAlta = String(a.alta || '').slice(0, 7);
+  const meses = new Set(fechasAlumno(a).map(f => f.slice(0, 7)).filter(m => m <= mesHoy && (!mesAlta || m >= mesAlta)));
+  return Math.max(1, meses.size);
+}
 function esperadoDe(a) {
   const g = grupoPorId(a.grupoId);
   if (!g || !OCUPAN.includes(a.estado)) return 0;
   const p = S.config.precios[g.nivel] || { insc: 0, cuota: 0 };
-  return (Number(p.insc) || 0) + (Number(p.cuota) || 0);
+  const meses = MENSUALES.includes(g.nivel) ? mesesACobrar(a) : 1;
+  return (Number(p.insc) || 0) + (Number(p.cuota) || 0) * meses;
 }
 const saldoDe = a => Math.max(0, esperadoDe(a) - pagadoDe(a));
 const precioNivel = n => { const p = S.config.precios[n] || {}; return (Number(p.insc) || 0) + (Number(p.cuota) || 0); };
@@ -507,7 +523,7 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla de Google solo guarda "precios" y "materiales": los insumos, productos, clases y cambios
 // viajan también adentro de materiales._extra para que no se pierdan al sincronizar.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases'];
 function configParaEnviar() {
   const extra = {}; CLAVES_EXTRA.forEach(k => { if (S.config[k] !== undefined) extra[k] = S.config[k]; });
   return { ...S.config };
@@ -524,17 +540,27 @@ const grupoActivo = g => fechasOrd(g).some(f => f >= hoyISO());
 /* ---------- Cambios de fecha de cada alumno ---------- */
 const sumarDias = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const cambiosDe = a => S.config.cambios.filter(c => c.alumnoId === a.id);
+// Pases: el alumno se pasó de un grupo a otro a partir de una fecha (las clases anteriores siguen siendo del grupo viejo)
+const pasesDe = a => S.config.pases.filter(p => p.alumnoId === a.id).sort((x, y) => x.desde.localeCompare(y.desde));
+function grupoEn(a, f) { for (const p of pasesDe(a)) if (f < p.desde) return p.deGrupo; return a.grupoId; }
+function fechasBase(a) {
+  const ps = pasesDe(a), out = [];
+  let desde = '';
+  ps.forEach(p => { const g = grupoPorId(p.deGrupo); if (g) out.push(...fechasOrd(g).filter(f => f >= desde && f < p.desde)); desde = p.desde; });
+  const g = grupoPorId(a.grupoId); if (g) out.push(...fechasOrd(g).filter(f => f >= desde));
+  return out.sort();
+}
 function fechasAlumno(a) {
-  const g = grupoPorId(a.grupoId); if (!g) return [];
+  if (!grupoPorId(a.grupoId)) return [];
   const cs = cambiosDe(a);
-  return fechasOrd(g).map(f => { const c = cs.find(x => x.de === f); return c ? c.a : f; }).sort();
+  return fechasBase(a).map(f => { const c = cs.find(x => x.de === f); return c ? c.a : f; }).sort();
 }
 function proximaAlumno(a) {
   const f = fechasAlumno(a), h = hoyISO();
   const p = f.find(x => x >= h) || f[f.length - 1];
   return p ? `${diaDe(p)} ${corta(p)}` : '';
 }
-const fechasTextoAlumno = a => cambiosDe(a).length ? fechasTexto({ fechas: fechasAlumno(a) }) : fechasTexto(grupoPorId(a.grupoId) || { fechas: [] });
+const fechasTextoAlumno = a => cambiosDe(a).length || pasesDe(a).length ? fechasTexto({ fechas: fechasAlumno(a) }) : fechasTexto(grupoPorId(a.grupoId) || { fechas: [] });
 function destinoTxt(c) {
   const gd = c.grupoId && grupoPorId(c.grupoId);
   if (gd) return `con ${gd.nivel} de ${horario(gd)}`;
@@ -553,9 +579,13 @@ const planClase = (gid, f) => (S.config.clases[gid] || {})[f] || {};
 const productoDe = (nivel, nombre) => (S.config.productos[nivel] || []).find(p => p.nombre === nombre);
 const itemsDeClase = (p, n) => (p.items || []).filter(it => !Number(it.clase) || Number(it.clase) === Number(n));
 function asistentes(g, f) {
-  const fuera = S.config.cambios.filter(c => c.de === f && S.alumnos.some(a => a.id === c.alumnoId && a.grupoId === g.id && OCUPAN.includes(a.estado))).length;
+  let n = 0;
+  S.alumnos.forEach(a => {
+    if (!OCUPAN.includes(a.estado) || grupoEn(a, f) !== g.id) return;
+    if (!S.config.cambios.some(c => c.alumnoId === a.id && c.de === f)) n++;
+  });
   const vienen = S.config.cambios.filter(c => c.grupoId === g.id && c.a === f && S.alumnos.some(a => a.id === c.alumnoId && a.estado !== 'Baja')).length;
-  return Math.max(0, ocupados(g) - fuera + vienen);
+  return n + vienen;
 }
 // Lo que hay que preparar para una clase de un grupo
 function prepararClase(g, f, plan) {
@@ -664,6 +694,120 @@ function choquesHTML() {
   return `<div class="alert"><b>⚠️ ${ch.length === 1 ? 'Hay 1 choque' : `Hay ${ch.length} choques`} de horario.</b> Dos grupos tienen clase el mismo día a la misma hora:<br>${
     ch.map(c => `· ${diaDe(c.fecha)} ${corta(c.fecha)}: <b>${esc(c.a.nivel)}</b> (${horario(c.a)}) y <b>${esc(c.b.nivel)}</b> (${horario(c.b)})`).join('<br>')
   }<br>Corregí las fechas desde Administración.</div>`;
+}
+
+/* ---------- Extender el calendario (repetir cada 15 días) ---------- */
+const HORIZONTE_DIAS = 60;
+const conAlumnos = g => S.alumnos.some(a => a.grupoId === g.id && OCUPAN.includes(a.estado));
+const claveTurno = g => `${g.nivel}|${diaDe(fechasOrd(g)[0] || hoyISO())}|${g.inicio}`;
+function planExtender() {
+  const h = hoyISO(), hasta = sumarDias(h, HORIZONTE_DIAS);
+  const agregar = [], nuevos = [], quedan = [];
+  S.grupos.forEach(g => {
+    const f = fechasOrd(g), ult = f[f.length - 1];
+    if (!ult || ult < sumarDias(h, -21)) return;            // grupos que ya terminaron hace rato: no se tocan
+    if (!conAlumnos(g)) { if (ult >= h || MENSUALES.includes(g.nivel)) quedan.push(g); return; }
+    if (MENSUALES.includes(g.nivel)) {
+      // Siguen los mismos alumnos: se suman fechas cada 14 días, mismo día y horario
+      const nuevas = [];
+      for (let d = sumarDias(ult, 14); d <= hasta; d = sumarDias(d, 14)) if (d >= h) nuevas.push(d);
+      if (nuevas.length) agregar.push({ g, nuevas });
+      return;
+    }
+    // Clase a la gorra e intensivos: los alumnos terminan; se abre el próximo turno (vacío) en el mismo día y horario
+    const mismoTurno = S.grupos.filter(o => o.id !== g.id && claveTurno(o) === claveTurno(g) && (fechasOrd(o)[0] || '') > ult);
+    if (mismoTurno.length) return;                           // ya hay un turno siguiente cargado
+    const fechas = INTENSIVOS.includes(g.nivel) ? [sumarDias(ult, 7), sumarDias(ult, 14)] : [sumarDias(ult, 14)];
+    if (fechas[0] < h) return;
+    nuevos.push({ id: nuevoId('g-'), nivel: g.nivel, fechas, inicio: g.inicio, fin: g.fin, cupo: g.cupo, link: '', nota: '' });
+  });
+  // Choques que quedarían con las fechas nuevas
+  const sim = S.grupos.map(g => { const x = agregar.find(y => y.g.id === g.id); return x ? { ...g, fechas: [...g.fechas, ...x.nuevas] } : g; }).concat(nuevos);
+  const ids = new Set([...agregar.map(x => x.g.id), ...nuevos.map(x => x.id)]);
+  const choc = [];
+  for (let i = 0; i < sim.length; i++) for (let j = i + 1; j < sim.length; j++) {
+    const a = sim[i], b = sim[j];
+    if (!(ids.has(a.id) || ids.has(b.id)) || !(a.inicio < b.fin && b.inicio < a.fin)) continue;
+    a.fechas.forEach(f => { if (f >= h && b.fechas.includes(f)) choc.push({ fecha: f, a, b }); });
+  }
+  return { agregar, nuevos, quedan, choques: choc.sort((x, y) => x.fecha.localeCompare(y.fecha)), hasta };
+}
+const turnoTxt = g => `${cap(diaDe(fechasOrd(g)[0]))} · ${horario(g)}`;
+function hojaExtender() {
+  const pl = planExtender();
+  const nada = !pl.agregar.length && !pl.nuevos.length;
+  abrirHoja(`${cabecera('Repetir el calendario')}
+    <p class="sub">Repite los grupos como están armados, mismo día y horario, hasta el ${corta(pl.hasta)} (unos 2 meses). Podés tocarlo de nuevo más adelante: solo agrega lo que falta.</p>
+    ${pl.agregar.length ? `<h2>Siguen cada 15 días (con sus alumnos)</h2><div class="card" style="padding:4px 14px">${pl.agregar.map(x => `<div class="al"><div>${chipNivel(x.g.nivel)}<div class="nm" style="margin-top:4px">${esc(turnoTxt(x.g))}</div><div class="det">${ocupados(x.g)} alumno${ocupados(x.g) === 1 ? '' : 's'} · se suman: <b>${x.nuevas.map(corta).join(', ')}</b></div></div></div>`).join('')}</div>` : ''}
+    ${pl.nuevos.length ? `<h2>Próximo turno (queda libre)</h2><div class="card" style="padding:4px 14px">${pl.nuevos.map(g => `<div class="al"><div>${chipNivel(g.nivel)}<div class="nm" style="margin-top:4px">${esc(turnoTxt(g))}</div><div class="det">Nuevo grupo: <b>${g.fechas.map(corta).join(' y ')}</b> · sin alumnos todavía</div></div></div>`).join('')}</div>` : ''}
+    ${pl.quedan.length ? `<h2>Sin alumnos: quedan como están</h2><div class="card" style="padding:4px 14px">${pl.quedan.map(g => `<div class="al"><div>${chipNivel(g.nivel)}<div class="nm" style="margin-top:4px">${esc(turnoTxt(g))}</div><div class="det">Última fecha: ${corta(fechasOrd(g).slice(-1)[0])}. No se repite: si nadie se anota, cambiás ese lugar por otro nivel o clase a la gorra.</div></div></div>`).join('')}</div>` : ''}
+    ${pl.choques.length ? `<div class="alert"><b>⚠️ Ojo, quedarían ${pl.choques.length} choque${pl.choques.length === 1 ? '' : 's'}:</b><br>${pl.choques.map(c => `· ${diaDe(c.fecha)} ${corta(c.fecha)}: ${esc(c.a.nivel)} (${horario(c.a)}) y ${esc(c.b.nivel)} (${horario(c.b)})`).join('<br>')}<br>Se agregan igual y después los corregís desde Editar grupo.</div>` : ''}
+    ${nada ? '<div class="empty">No hay nada para agregar: el calendario ya llega hasta esa fecha.</div>' : ''}
+    <div class="row" style="margin-top:10px">${nada ? '' : '<button type="button" class="btn primary" data-extender-ok>Agregar las fechas</button>'}<button type="button" class="btn ghost" data-cerrar>${nada ? 'Cerrar' : 'Cancelar'}</button></div>`);
+}
+function aplicarExtender() {
+  const pl = planExtender();
+  pl.agregar.forEach(x => { x.g.fechas = [...new Set([...(x.g.fechas || []), ...x.nuevas])].sort(); enviar({ action: 'guardarGrupo', data: x.g }); });
+  pl.nuevos.forEach(g => { S.grupos.push(g); enviar({ action: 'guardarGrupo', data: g }); });
+  guardarLocal(); cerrarHoja(); pintar();
+  const n = pl.agregar.reduce((t, x) => t + x.nuevas.length, 0);
+  toast(`Listo: ${n} fecha${n === 1 ? '' : 's'} nueva${n === 1 ? '' : 's'}${pl.nuevos.length ? ` y ${pl.nuevos.length} turno${pl.nuevos.length === 1 ? '' : 's'} libre${pl.nuevos.length === 1 ? '' : 's'}` : ''}.`);
+}
+
+/* ---------- Cuota rápida: un toque registra el pago con el precio del nivel ---------- */
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesNombre = iso => MESES[+iso.slice(5, 7) - 1];
+function conceptoCuota(nivel) {
+  if (nivel === 'Clase a la gorra') return { concepto: 'Aporte clase a la gorra', txt: 'Aporte' };
+  if (INTENSIVOS.includes(nivel)) return { concepto: 'Curso intensivo', txt: 'Curso' };
+  return { concepto: 'Cuota', txt: 'Cuota' };
+}
+const verMovs = () => rol === 'dueño' || !conectado();
+const pagoDelMes = (a, concepto) => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === concepto && (m.fecha || '').slice(0, 7) === hoyISO().slice(0, 7));
+const yaPagoInsc = a => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === 'Inscripción');
+// Botón chico para las listas: "$ Cuota" o el tilde si ya pagó este mes
+function cuotaBtn(a) {
+  const g = grupoPorId(a.grupoId);
+  if (!g || a.estado === 'Baja') return '';
+  const c = conceptoCuota(g.nivel);
+  if (MENSUALES.includes(g.nivel) && pagoDelMes(a, c.concepto)) return `<span class="e-chip ok-chip">✓ ${c.txt} ${mesNombre(hoyISO()).slice(0, 3)}.</span>`;
+  return `<button type="button" class="btn sm pago" data-cuota="${a.id}" aria-label="Registrar ${c.txt.toLowerCase()} de ${esc(a.nombre)}">$ ${c.txt}</button>`;
+}
+function hojaCuota(alId) {
+  const a = S.alumnos.find(x => x.id === alId), g = a && grupoPorId(a.grupoId);
+  if (!a) return;
+  if (!g) { toast('Primero asignale un grupo.'); return hojaAlumno(a.id); }
+  const p = S.config.precios[g.nivel] || {}, c = conceptoCuota(g.nivel), mensual = MENSUALES.includes(g.nivel);
+  const cuota = Number(p.cuota) || 0, insc = Number(p.insc) || 0;
+  const mes = mesNombre(hoyISO());
+  const yaMes = mensual && pagoDelMes(a, c.concepto);
+  const medios = tipo => MEDIOS.map(md => `<button type="button" class="btn" data-pagar="${a.id}|${tipo}|${md}">${md}</button>`).join('');
+  abrirHoja(`${cabecera(esc(a.nombre))}
+    <p class="sub">${esc(g.nivel)} · ${horario(g)}${saldoDe(a) ? ` · <span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</p>
+    <div class="card">
+      <div class="row"><b style="font-size:15px">${c.txt}${mensual ? ' de ' + mes : ''}</b><span class="spacer"></span><b style="font-size:18px">${plata(cuota)}</b></div>
+      ${yaMes ? `<div class="alert soft" style="margin-top:8px">Ya tiene registrada la cuota de ${mes}. Si es otro mes, igual podés registrarla.</div>` : ''}
+      <p class="hint" style="margin:8px 0 6px">¿Cómo pagó? Un toque y queda registrado.</p>
+      <div class="row">${medios('cuota')}</div>
+    </div>
+    ${insc && !(g.nivel === 'Clase a la gorra') && !INTENSIVOS.includes(g.nivel) ? `<div class="card">
+      <div class="row"><b style="font-size:15px">Inscripción</b><span class="spacer"></span><b style="font-size:18px">${plata(insc)}</b></div>
+      ${yaPagoInsc(a) ? '<p class="hint" style="margin:6px 0 0">✓ Ya pagó la inscripción.</p>' : `<p class="hint" style="margin:8px 0 6px">¿Pagó también la inscripción?</p><div class="row">${medios('insc')}</div>`}
+    </div>` : ''}
+    <p class="hint">Otro monto (por ejemplo, si pagó la mitad): <button type="button" class="btn sm ghost" data-cobrar="${a.id}">Registrar a mano</button></p>`);
+}
+function pagarRapido(alId, tipo, medio) {
+  const a = S.alumnos.find(x => x.id === alId), g = a && grupoPorId(a.grupoId);
+  if (!a || !g) return;
+  const p = S.config.precios[g.nivel] || {}, c = conceptoCuota(g.nivel);
+  const esInsc = tipo === 'insc', monto = Number(esInsc ? p.insc : p.cuota) || 0;
+  if (!monto) { toast('Ese nivel no tiene precio cargado (Administración → Precios).'); return; }
+  const concepto = esInsc ? 'Inscripción' : c.concepto;
+  const nota = esInsc ? '' : MENSUALES.includes(g.nivel) ? `Cuota de ${mesNombre(hoyISO())}` : '';
+  guardarMov({ id: nuevoId('m-'), fecha: hoyISO(), tipo: 'ingreso', concepto, monto, medio, nota, alumnoId: a.id, grupoId: a.grupoId });
+  pintar();
+  toast(`${a.nombre.split(' ')[0]}: ${esInsc ? 'inscripción' : c.txt.toLowerCase()} de ${plata(monto)} registrada (${medio}).`);
+  if (!esInsc && Number(p.insc) && MENSUALES.includes(g.nivel) && verMovs() && !yaPagoInsc(a)) hojaCuota(a.id); else cerrarHoja();
 }
 
 /* ---------- Teléfonos y WhatsApp ---------- */
@@ -790,6 +934,7 @@ function pintarAlumnos() {
         ${a.edad || a.domicilio ? `<div class="det">${[a.edad ? esc(a.edad) + ' años' : '', esc(a.domicilio || '')].filter(Boolean).join(' · ')}</div>` : ''}
         <div class="row" style="margin-top:5px">${chipEstado(a.estado)}${pagadoDe(a) ? `<span class="e-chip">Pagó ${plata(pagadoDe(a))}</span>` : ''}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</div></div>
       <div class="acts">
+        ${cuotaBtn(a)}
         <button type="button" class="btn sm wa" data-wa="${a.id}" aria-label="Escribir a ${esc(a.nombre)} por WhatsApp">WhatsApp</button>
         <button type="button" class="iconbtn" data-edit-al="${a.id}" aria-label="Editar ${esc(a.nombre)}">✎</button>
       </div></div>`;
@@ -840,7 +985,7 @@ function irA(v) {
 }
 
 /* ---------- Hojas (ventanas) ---------- */
-function abrirHoja(html) { $('#sheet').innerHTML = html; $('#sheet-bg').classList.add('show'); const f = $('#sheet').querySelector('input,select,textarea'); if (f && !f.dataset.noFocus) setTimeout(() => f.focus(), 50); }
+function abrirHoja(html) { $('#sheet').innerHTML = html; $('#sheet-bg').classList.add('show'); $('#sheet').scrollTop = 0; const f = $('#sheet').querySelector('input,select,textarea'); if (f && !f.dataset.noFocus) setTimeout(() => f.focus(), 50); }
 function cerrarHoja() { $('#sheet-bg').classList.remove('show'); $('#sheet').innerHTML = ''; }
 $('#sheet-bg').addEventListener('click', e => { if (e.target.id === 'sheet-bg') cerrarHoja(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarHoja(); });
@@ -855,10 +1000,14 @@ function hojaGrupo(id) {
     ${g.nota ? `<div class="alert soft">⚠️ ${esc(g.nota)}</div>` : ''}
     <div class="card" style="padding:4px 14px">${als.length ? als.map(a => `<div class="al">
       <div><div class="nm">${esc(a.nombre)}</div><div class="row" style="margin-top:4px">${chipEstado(a.estado)}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}${cambiosDe(a).map(c => `<span class="cambio">${corta(c.de)} → ${diaDe(c.a)} ${corta(c.a)}</span>`).join('')}<span class="det">${a.edad ? esc(a.edad) + ' años · ' : ''}${esc(a.tel || '')}</span></div></div>
-      <div class="acts"><button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button><button type="button" class="iconbtn" data-edit-al="${a.id}" aria-label="Editar ${esc(a.nombre)}">✎</button></div></div>`).join('')
+      <div class="acts">${cuotaBtn(a)}<button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button><button type="button" class="iconbtn" data-edit-al="${a.id}" aria-label="Editar ${esc(a.nombre)}">✎</button></div></div>`).join('')
       : '<div class="empty">Todavía no hay nadie anotado en este grupo.</div>'}</div>
     ${(() => { const v = S.config.cambios.filter(c => c.grupoId === g.id).map(c => ({ c, al: S.alumnos.find(a => a.id === c.alumnoId) })).filter(x => x.al);
       return v.length ? `<div class="alert soft"><b>Vienen de otro grupo:</b> ${v.map(x => `${esc(x.al.nombre)} el ${diaDe(x.c.a)} ${corta(x.c.a)}`).join(', ')}.</div>` : ''; })()}
+    ${(() => { const h = hoyISO(), ent = S.config.pases.filter(p => p.aGrupo === g.id && p.desde >= h), sal = S.config.pases.filter(p => p.deGrupo === g.id && p.desde >= sumarDias(h, -30));
+      const nom = p => esc((S.alumnos.find(a => a.id === p.alumnoId) || { nombre: '?' }).nombre);
+      return (ent.length ? `<div class="alert soft"><b>Se suman a este grupo:</b> ${ent.map(p => `${nom(p)} desde el ${corta(p.desde)}`).join(', ')}.</div>` : '')
+        + (sal.length ? `<div class="alert soft"><b>Se pasaron a otro grupo:</b> ${sal.map(p => `${nom(p)} desde el ${corta(p.desde)}`).join(', ')}.</div>` : ''); })()}
     <h2 style="margin-top:16px">Qué hacen en cada clase</h2>
     <div class="card" style="padding:4px 14px">${fechasOrd(g).map(f => { const pl = planClase(g.id, f), pr = prepararClase(g, f);
       return `<div class="clase"><div><div class="p">${cap(diaDe(f))} ${corta(f)} · ${pl.producto ? esc(pl.producto) + (pr && pr.p.clases > 1 ? ` · clase ${pr.clase} de ${pr.p.clases}` : '') : '<span class="det" style="font-weight:500">sin producto elegido</span>'}</div>
@@ -891,16 +1040,18 @@ function hojaAlumno(id, grupoId) {
       <label class="f">Domicilio<input class="in" name="domicilio" placeholder="Calle, número y localidad" value="${esc(a.domicilio || '')}" autocomplete="off"></label>
       <label class="f">Grupo<select class="in" name="grupoId"><option value="">— Sin grupo —</option>${opcionesGrupo(a.grupoId)}</select></label>
       <label class="f">Estado<select class="in" name="estado">${ESTADOS.map(e => `<option ${e === a.estado ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
-      ${id ? `<div class="card" style="margin:6px 0"><div class="row"><span>Pagó <b>${plata(pagadoDe(a))}</b>${saldoDe(a) ? ` · <span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</span><span class="spacer"></span><button type="button" class="btn sm" data-cobrar="${a.id}">+ Registrar cobro</button></div></div>`
+      ${id ? `<div class="card" style="margin:6px 0"><div class="row"><span>Pagó <b>${plata(pagadoDe(a))}</b>${saldoDe(a) ? ` · <span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</span><span class="spacer"></span>${grupoPorId(a.grupoId) ? `<button type="button" class="btn sm pago" data-cuota="${a.id}">$ ${conceptoCuota(grupoPorId(a.grupoId).nivel).txt}</button>` : ''}<button type="button" class="btn sm" data-cobrar="${a.id}">+ Otro cobro</button></div></div>`
         : `<div class="grid2">
         <label class="f">¿Cobraste algo ahora? ($)<input class="in" name="cobro" inputmode="numeric" placeholder="0"></label>
         <label class="f">Concepto<select class="in" name="cobroConcepto">${CONCEPTOS_IN.map(c => `<option>${c}</option>`).join('')}</select></label>
       </div>
       <label class="f">Medio de pago<select class="in" name="cobroMedio">${MEDIOS.map(m => `<option>${m}</option>`).join('')}</select></label>`}
-      ${id && grupoPorId(a.grupoId) ? `<div class="card" style="margin:6px 0"><b style="font-size:13px;color:var(--muted)">Sus fechas de clase</b>${fechasOrd(grupoPorId(a.grupoId)).map(f => { const c = cambiosDe(a).find(x => x.de === f);
+      ${id && grupoPorId(a.grupoId) ? `<div class="card" style="margin:6px 0"><b style="font-size:13px;color:var(--muted)">Sus fechas de clase</b>${fechasBase(a).map(f => { const c = cambiosDe(a).find(x => x.de === f), gf = grupoPorId(grupoEn(a, f)), otro = gf && gf.id !== a.grupoId ? `<span class="det">con ${esc(gf.nivel)} de ${horario(gf)}</span>` : '';
         return `<div class="row" style="margin-top:8px">${c ? `<span class="tach">${diaDe(f)} ${corta(f)}</span><span>→ <b>${diaDe(c.a)} ${corta(c.a)}</b></span><span class="det">${esc(destinoTxt(c))}</span><span class="spacer"></span><button type="button" class="btn sm ghost" data-deshacer-cambio="${c.id}">Deshacer</button>`
-          : `<span>${cap(diaDe(f))} ${corta(f)}</span><span class="spacer"></span><button type="button" class="btn sm" data-cambiar-fecha="${a.id}|${f}">Cambiar fecha</button>`}</div>`; }).join('')}
-        <p class="hint">Si viene otro día (por ejemplo a la semana en vez de a los 15 días), cambiá esa fecha acá. El grupo no se toca. Guardá antes los otros cambios de la ficha.</p></div>` : ''}
+          : `<span>${cap(diaDe(f))} ${corta(f)}</span>${otro}<span class="spacer"></span><button type="button" class="btn sm" data-cambiar-fecha="${a.id}|${f}">Cambiar fecha</button>`}</div>`; }).join('')}
+        ${pasesDe(a).map(p => { const dg = grupoPorId(p.deGrupo), ag = grupoPorId(p.aGrupo); return `<div class="row" style="margin-top:8px"><span class="cambio">🔀 Desde el ${corta(p.desde)}: ${dg ? esc(dg.nivel) + ' ' + diaDe(fechasOrd(dg)[0] || p.desde) + ' ' + horario(dg) : 'otro grupo'} → ${ag ? esc(ag.nivel) + ' ' + diaDe(fechasOrd(ag)[0] || p.desde) + ' ' + horario(ag) : ''}</span><span class="spacer"></span>${p === pasesDe(a).slice(-1)[0] ? `<button type="button" class="btn sm ghost" data-deshacer-pase="${p.id}">Deshacer</button>` : ''}</div>`; }).join('')}
+        <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-tarde="${a.id}">⏭ Arranca más tarde</button><button type="button" class="btn sm" data-pase="${a.id}">🔀 Pasar a otro grupo</button></div>
+        <p class="hint"><b>Cambiar fecha</b>: viene un solo día en otra fecha y sigue con su grupo. <b>Arranca más tarde</b>: no vino a su primera clase y arranca otro día (después se acomoda a su grupo). <b>Pasar a otro grupo</b>: desde una fecha queda fijo en otro día y horario; lo que pagó no se toca. Guardá antes los otros cambios de la ficha.</p></div>` : ''}
       <label class="f">Notas<textarea class="in" name="notas" placeholder="Por ejemplo: viene con una amiga, pagó por transferencia…">${esc(a.notas)}</textarea></label>
       <p class="hint" id="al-aviso"></p>
       <div class="row" style="margin-top:6px">
@@ -932,14 +1083,16 @@ function hojaAlumno(id, grupoId) {
   });
 }
 
-function hojaCambio(alumnoId, de) {
-  const a = S.alumnos.find(x => x.id === alumnoId), g = a && grupoPorId(a.grupoId);
+function hojaCambio(alumnoId, de, modo) {
+  const a = S.alumnos.find(x => x.id === alumnoId), g = a && (grupoPorId(grupoEn(a, de)) || grupoPorId(a.grupoId));
   if (!a || !g) return;
   const previo = cambiosDe(a).find(x => x.de === de) || {};
-  abrirHoja(`${cabecera('Cambiar fecha · ' + esc(a.nombre.split(' ')[0]))}
-    <p class="sub">En vez de venir el <b>${diaDe(de)} ${corta(de)}</b> con su grupo (${esc(g.nivel)}, ${horario(g)}), viene:</p>
+  const tarde = modo === 'tarde';
+  abrirHoja(`${cabecera((tarde ? 'Arranca más tarde · ' : 'Cambiar fecha · ') + esc(a.nombre.split(' ')[0]))}
+    <p class="sub">${tarde ? `No arrancó el <b>${diaDe(de)} ${corta(de)}</b> con su grupo (${esc(g.nivel)}, ${horario(g)}). Elegí cuándo arranca: puede ser con otro grupo que tenga clase ese día. Las clases siguientes las sigue con su grupo; si querés dejarlo fijo en otro horario, después usá <b>Pasar a otro grupo</b>.` : `En vez de venir el <b>${diaDe(de)} ${corta(de)}</b> con su grupo (${esc(g.nivel)}, ${horario(g)}), viene:`}</p>
     <form id="f-cambio">
-      <label class="f">Nueva fecha<input class="in" type="date" name="a" value="${esc(previo.a || '')}" required></label>
+      ${tarde ? `<label class="f">¿A qué clase no vino?<select class="in" name="de" data-no-focus="1">${fechasBase(a).filter(x => x === de || !cambiosDe(a).some(c => c.de === x)).map(x => `<option value="${x}" ${x === de ? 'selected' : ''}>${cap(diaDe(x))} ${corta(x)}</option>`).join('')}</select></label>` : ''}
+      <label class="f">${tarde ? 'Arranca el' : 'Nueva fecha'}<input class="in" type="date" name="a" value="${esc(previo.a || (tarde ? sumarDias(de, 7) : ''))}" required></label>
       <label class="f">¿Con qué grupo viene ese día?<select class="in" name="grupoId" data-no-focus="1"></select></label>
       <div class="grid2" id="cambio-hora">
         <label class="f">Desde<input class="in" type="time" name="inicio" value="${esc(previo.inicio || g.inicio)}"></label>
@@ -949,6 +1102,7 @@ function hojaCambio(alumnoId, de) {
       <div class="row" style="margin-top:6px"><button type="submit" class="btn primary">Guardar cambio</button><button type="button" class="btn ghost" data-edit-al="${a.id}">Volver</button></div>
     </form>`);
   const f = $('#f-cambio');
+  if (tarde) f.de.addEventListener('change', () => hojaCambio(a.id, f.de.value, 'tarde'));
   const opciones = () => {
     const gs = S.grupos.filter(x => (x.fechas || []).includes(f.a.value)).sort((x, y) => x.inicio.localeCompare(y.inicio));
     const sel = f.grupoId.value || previo.grupoId || (gs.find(x => x.id === g.id) || gs.find(x => x.nivel === g.nivel) || {}).id || '';
@@ -971,6 +1125,58 @@ function hojaCambio(alumnoId, de) {
     S.config.cambios.push({ id: previo.id || nuevoId('c-'), alumnoId: a.id, de, a: f.a.value, grupoId: gd ? gd.id : '', inicio: gd ? '' : f.inicio.value, fin: gd ? '' : f.fin.value });
     guardarConfig(); pintar(); hojaAlumno(a.id); toast(`Listo: ${a.nombre.split(' ')[0]} viene el ${diaDe(f.a.value)} ${corta(f.a.value)}.`);
   });
+}
+
+// Pasar a un alumno a otro grupo desde una fecha (las clases anteriores quedan con el grupo viejo)
+function hojaPase(alumnoId) {
+  const a = S.alumnos.find(x => x.id === alumnoId), g = a && grupoPorId(a.grupoId);
+  if (!a || !g) return;
+  const h = hoyISO();
+  const gs = S.grupos.filter(x => x.id !== g.id && fechasOrd(x).some(f => f >= h)).sort((x, y) => (x.nivel === g.nivel ? 0 : 1) - (y.nivel === g.nivel ? 0 : 1) || ordenGrupo(x, y));
+  abrirHoja(`${cabecera('Pasar a otro grupo · ' + esc(a.nombre.split(' ')[0]))}
+    <p class="sub">Hoy está en <b>${esc(g.nivel)}</b>, ${esc(cap(fechasTexto(g)))}, ${horario(g)}. Desde la fecha que elijas queda en el grupo nuevo. Las clases anteriores y lo que pagó no se tocan.</p>
+    <form id="f-pase">
+      <label class="f">Grupo nuevo<select class="in" name="grupoId" data-no-focus="1">${gs.map(x => `<option value="${x.id}">${esc(x.nivel)} · ${esc(cap(diaDe(fechasOrd(x).find(f => f >= h))))} ${horario(x)} (${ocupados(x)}/${x.cupo})</option>`).join('')}</select></label>
+      <label class="f">¿Desde qué clase?<select class="in" name="desde"></select></label>
+      <p class="hint" id="pase-aviso"></p>
+      <div class="row" style="margin-top:6px"><button type="submit" class="btn primary">Pasar de grupo</button><button type="button" class="btn ghost" data-edit-al="${a.id}">Volver</button></div>
+    </form>`);
+  const f = $('#f-pase');
+  if (!gs.length) { $('#pase-aviso').textContent = 'No hay otros grupos con clases por delante. Creá uno desde Administración.'; return; }
+  const armar = () => {
+    const ng = grupoPorId(f.grupoId.value);
+    f.desde.innerHTML = fechasOrd(ng).filter(x => x >= h).map(x => `<option value="${x}">${cap(diaDe(x))} ${corta(x)}</option>`).join('');
+    $('#pase-aviso').innerHTML = ocupados(ng) >= ng.cupo ? '<span style="color:var(--warn);font-weight:600">⚠️ Ese grupo ya está completo.</span>' : ng.nivel !== g.nivel ? `<span style="color:var(--warn);font-weight:600">Ojo: es de otro nivel (${esc(ng.nivel)}).</span>` : '';
+  };
+  f.grupoId.addEventListener('change', armar); armar();
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const ng = grupoPorId(f.grupoId.value), desde = f.desde.value;
+    if (!ng || !desde) { toast('Elegí el grupo y la fecha.'); return; }
+    // Si todavía no tuvo ninguna clase en su grupo, se cambia de grupo directamente
+    const yaTuvo = fechasBase(a).some(x => x < desde);
+    if (yaTuvo) S.config.pases.push({ id: nuevoId('p-'), alumnoId: a.id, deGrupo: g.id, aGrupo: ng.id, desde });
+    // Los cambios de fecha de clases que ya no son de su grupo quedan sin efecto
+    S.config.cambios = S.config.cambios.filter(c => !(c.alumnoId === a.id && c.de >= desde));
+    a.grupoId = ng.id; a.act = new Date().toISOString();
+    guardarLocal(); enviar({ action: 'guardarAlumno', data: a }); guardarConfig();
+    pintar(); hojaAlumno(a.id);
+    toast(`Listo: ${a.nombre.split(' ')[0]} pasa a ${ng.nivel} de ${horario(ng)} desde el ${corta(desde)}.`);
+  });
+}
+function deshacerPase(id) {
+  const p = S.config.pases.find(x => x.id === id), a = p && S.alumnos.find(x => x.id === p.alumnoId);
+  if (!p || !a) return;
+  if (!confirm('¿Deshacer el pase? Vuelve a su grupo anterior.')) return;
+  S.config.pases = S.config.pases.filter(x => x.id !== id);
+  if (grupoPorId(p.deGrupo)) a.grupoId = p.deGrupo;
+  a.act = new Date().toISOString();
+  guardarLocal(); enviar({ action: 'guardarAlumno', data: a }); guardarConfig();
+  pintar(); hojaAlumno(a.id); toast('Pase deshecho.');
+}
+function primeraPendiente(a) {
+  const h = hoyISO(), fs = fechasBase(a).filter(f => !cambiosDe(a).some(c => c.de === f));
+  return fs.find(f => f >= sumarDias(h, -6)) || fs[fs.length - 1];
 }
 
 function hojaClase(gid, fecha) {
@@ -1359,7 +1565,7 @@ function pintarPanel() {
     <h2>Alumnos que deben</h2>
     <div class="card" style="padding:4px 14px">${pendientes.length ? pendientes.map(a => { const g = grupoPorId(a.grupoId); return `<div class="al">
       <div><div class="nm">${esc(a.nombre)}</div><div class="det">${esc(g.nivel)} · ${esc(fechasTexto(g))} · pagó ${plata(pagadoDe(a))}</div><div style="margin-top:4px"><span class="saldo">Debe ${plata(saldoDe(a))}</span></div></div>
-      <div class="acts"><button type="button" class="btn sm" data-cobrar="${a.id}">Cobrar</button><button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button></div></div>`; }).join('') : '<div class="empty">Nadie debe nada por ahora. 🙌</div>'}</div>
+      <div class="acts">${cuotaBtn(a)}<button type="button" class="btn sm" data-cobrar="${a.id}">Cobrar</button><button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button></div></div>`; }).join('') : '<div class="empty">Nadie debe nada por ahora. 🙌</div>'}</div>
 
     <h2>Movimientos · ${periodo}</h2>
     <div class="card" style="padding:4px 14px">${lista.length ? lista.map(m => { const al = S.alumnos.find(x => x.id === m.alumnoId); return `<button type="button" class="mov" data-edit-mov="${m.id}">
@@ -1448,6 +1654,8 @@ document.addEventListener('click', e => {
   if (!t) return;
   const d = t.dataset;
   if ('cerrar' in d) return cerrarHoja();
+  if ('extender' in d) return hojaExtender();
+  if ('extenderOk' in d) return aplicarExtender();
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
   if (d.fg) { fGrupos = d.fg; return pintar(); }
@@ -1456,6 +1664,8 @@ document.addEventListener('click', e => {
   if (d.nuevoMov) return hojaMov(d.nuevoMov);
   if (d.editMov) { const m = S.movs.find(x => x.id === d.editMov); return m && hojaMov(m.tipo, m.id); }
   if (d.cobrar) return hojaMov('ingreso', '', d.cobrar);
+  if (d.cuota) return hojaCuota(d.cuota);
+  if (d.pagar) { const [alId, tipo, medio] = d.pagar.split('|'); return pagarRapido(alId, tipo, medio); }
   if (d.materiales) return hojaMateriales(d.materiales);
   if (d.todo) return hojaTodo(d.todo);
   if (d.aviso) {
@@ -1470,6 +1680,9 @@ document.addEventListener('click', e => {
   if (d.productos) return hojaProductos(d.productos);
   if (d.insumos) return hojaInsumos();
   if (d.cambiarFecha) { const [alId, f] = d.cambiarFecha.split('|'); return hojaCambio(alId, f); }
+  if (d.tarde) { const a = S.alumnos.find(x => x.id === d.tarde), f = a && primeraPendiente(a); if (!f) return toast('No tiene clases para correr.'); return hojaCambio(a.id, f, 'tarde'); }
+  if (d.pase) return hojaPase(d.pase);
+  if (d.deshacerPase) return deshacerPase(d.deshacerPase);
   if (d.deshacerCambio) {
     const c = S.config.cambios.find(x => x.id === d.deshacerCambio); if (!c) return;
     S.config.cambios = S.config.cambios.filter(x => x.id !== c.id); guardarConfig(); pintar();
