@@ -561,7 +561,10 @@ function desempacarConfig(cfg) {
   }
   return cfg;
 }
-function guardarConfig() { guardarLocal(); clearTimeout(configT); configT = setTimeout(() => enviar({ action: 'guardarConfig', data: configParaEnviar() }), 800); }
+// Mientras haya un cambio de configuración sin subir, la respuesta de la planilla no lo pisa
+let configPendiente = false;
+const configSinSubir = () => configPendiente || cola.some(op => op.action === 'guardarConfig');
+function guardarConfig() { guardarLocal(); configPendiente = true; clearTimeout(configT); configT = setTimeout(() => { configPendiente = false; enviar({ action: 'guardarConfig', data: configParaEnviar() }); }, 800); }
 const grupoActivo = g => fechasOrd(g).some(f => f >= hoyISO());
 
 /* ---------- Cambios de fecha de cada alumno ---------- */
@@ -2002,7 +2005,8 @@ function aplicarDrive(j) {
   S.grupos = j.grupos; S.alumnos = j.alumnos || [];
   if (j.rol === 'dueño') {
     S.movs = j.movs || [];
-    if (j.config && j.config.precios) {
+    if (j.config && j.config.precios && configSinSubir()) { /* hay cambios locales esperando subir: se conservan */ }
+    else if (j.config && j.config.precios) {
       const local = S.config; S.config = desempacarConfig(j.config);
       // Si la planilla todavía no tiene insumos/productos, se conservan los de este equipo y se suben
       let faltaban = false;
