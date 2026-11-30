@@ -69,6 +69,7 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .btn.danger{color:var(--warn);border-color:#E9B9B5;background:transparent}
 .btn.sm{min-height:36px;padding:6px 10px;font-size:13px;border-radius:10px}
 .btn.block{width:100%}
+.alert.ok-alert{border-color:#B9D9B9;background:#EAF4EA;color:#245C2A}
 .btn.pago{background:#EAF4EA;border-color:#B9D9B9;color:#245C2A;font-weight:700}
 .ok-chip{background:#EAF4EA;color:#245C2A}
 .iconbtn{appearance:none;border:0;background:none;cursor:pointer;padding:8px;border-radius:10px;min-width:40px;min-height:40px;color:var(--muted)}
@@ -383,6 +384,14 @@ const PRECIOS_ORIG = {
   'Etapa 2 intensiva': { insc: 0, cuota: 200000 }
 };
 
+// Gastos fijos por defecto y opciones de "¿Cómo nos conoció?"
+const FIJOS_ORIG = [
+  { id: 'f-alquiler', concepto: 'Alquiler (con luz)', monto: 650000 },
+  { id: 'f-internet', concepto: 'Internet', monto: 21000 },
+  { id: 'f-publicidad', concepto: 'Publicidad', monto: 200000 },
+  { id: 'f-monotributo', concepto: 'Monotributo', monto: 0 }
+];
+const ORIGENES = ['Publicidad (Instagram / Facebook)', 'Instagram sin publicidad', 'Volante', 'Recomendación', 'Ex alumno', 'Otro'];
 const GRUPOS_INICIALES = [
   { id: 'g-gorra-dom15', nivel: 'Clase a la gorra', fechas: ['2026-11-15'], inicio: '15:00', fin: '17:00', cupo: 10, link: '', nota: '' },
   { id: 'g-gorra-vie20', nivel: 'Clase a la gorra', fechas: ['2026-11-20'], inicio: '17:00', fin: '19:00', cupo: 10, link: '', nota: '' },
@@ -449,6 +458,8 @@ function normalizarConfig() {
   if (!S.config.clases || typeof S.config.clases !== 'object' || Array.isArray(S.config.clases)) S.config.clases = {};
   if (!Array.isArray(S.config.cambios)) S.config.cambios = [];
   if (!Array.isArray(S.config.pases)) S.config.pases = [];
+  if (!Array.isArray(S.config.fijos)) S.config.fijos = FIJOS_ORIG.map(x => ({ ...x }));
+  if (!S.config.origenes || typeof S.config.origenes !== 'object' || Array.isArray(S.config.origenes)) S.config.origenes = {};
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -523,10 +534,12 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla guarda precios, materiales, insumos, productos, clases y cambios de fecha.
 // Los pases de grupo viajan adentro de "cambios" (marcados con tipo: 'pase') porque la planilla no conoce otra clave.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes'];
+// Los gastos fijos y el origen de cada alumno también viajan adentro de "cambios" (tipo: 'extra')
 function configParaEnviar() {
-  const { pases, ...resto } = S.config;
-  return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' }))] };
+  const { pases, fijos, origenes, ...resto } = S.config;
+  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {} };
+  return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' })), extra] };
 }
 function desempacarConfig(cfg) {
   const ex = cfg && cfg.materiales && cfg.materiales._extra;
@@ -535,7 +548,9 @@ function desempacarConfig(cfg) {
   if (cfg && Array.isArray(cfg.cambios)) {
     const ps = cfg.cambios.filter(c => c && c.tipo === 'pase');
     if (ps.length) cfg.pases = ps.map(({ tipo, ...p }) => p);
-    cfg.cambios = cfg.cambios.filter(c => !(c && c.tipo === 'pase'));
+    const ex = cfg.cambios.find(c => c && c.tipo === 'extra');
+    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; }
+    cfg.cambios = cfg.cambios.filter(c => !(c && (c.tipo === 'pase' || c.tipo === 'extra')));
   }
   return cfg;
 }
@@ -1064,6 +1079,7 @@ function hojaAlumno(id, grupoId) {
         ${pasesDe(a).map(p => { const dg = grupoPorId(p.deGrupo), ag = grupoPorId(p.aGrupo); return `<div class="row" style="margin-top:8px"><span class="cambio">🔀 Desde el ${corta(p.desde)}: ${dg ? esc(dg.nivel) + ' ' + diaDe(fechasOrd(dg)[0] || p.desde) + ' ' + horario(dg) : 'otro grupo'} → ${ag ? esc(ag.nivel) + ' ' + diaDe(fechasOrd(ag)[0] || p.desde) + ' ' + horario(ag) : ''}</span><span class="spacer"></span>${p === pasesDe(a).slice(-1)[0] ? `<button type="button" class="btn sm ghost" data-deshacer-pase="${p.id}">Deshacer</button>` : ''}</div>`; }).join('')}
         <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-tarde="${a.id}">⏭ Arranca más tarde</button><button type="button" class="btn sm" data-pase="${a.id}">🔀 Pasar a otro grupo</button></div>
         <p class="hint"><b>Cambiar fecha</b>: viene un solo día en otra fecha y sigue con su grupo. <b>Arranca más tarde</b>: no vino a su primera clase y arranca otro día (después se acomoda a su grupo). <b>Pasar a otro grupo</b>: desde una fecha queda fijo en otro día y horario; lo que pagó no se toca. Guardá antes los otros cambios de la ficha.</p></div>` : ''}
+      <label class="f">¿Cómo nos conoció?<select class="in" name="origen"><option value="">— Sin dato —</option>${ORIGENES.map(o => `<option ${o === origenDe(a) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
       <label class="f">Notas<textarea class="in" name="notas" placeholder="Por ejemplo: viene con una amiga, pagó por transferencia…">${esc(a.notas)}</textarea></label>
       <p class="hint" id="al-aviso"></p>
       <div class="row" style="margin-top:6px">
@@ -1088,6 +1104,7 @@ function hojaAlumno(id, grupoId) {
     const i = S.alumnos.findIndex(x => x.id === datos.id);
     if (i >= 0) S.alumnos[i] = datos; else S.alumnos.push(datos);
     guardarLocal(); enviar({ action: 'guardarAlumno', data: datos });
+    if ((f.origen.value || '') !== origenDe(datos)) { if (f.origen.value) S.config.origenes[datos.id] = f.origen.value; else delete S.config.origenes[datos.id]; guardarConfig(); }
     const cobro = !id && f.cobro ? parseInt(f.cobro.value.replace(/\D/g, ''), 10) || 0 : 0;
     if (cobro > 0) guardarMov({ id: nuevoId('m-'), fecha: hoyISO(), tipo: 'ingreso', concepto: f.cobroConcepto.value, monto: cobro, medio: f.cobroMedio.value, nota: '', alumnoId: datos.id, grupoId: datos.grupoId });
     cerrarHoja(); pintar(); toast(id ? 'Cambios guardados.' : `${nombre} quedó anotado.`);
@@ -1566,6 +1583,8 @@ function pintarPanel() {
       <div class="kpi"><small>Si se llenan los lugares libres</small><b>${plata(libresPlata)}</b><span>${cupoTot - ocupTot} lugares · ${interesados} interesado${interesados === 1 ? '' : 's'} para seguir</span></div>
     </div>
 
+    ${finanzasHTML(movs)}
+
     <h2>Ocupación por nivel</h2>
     <div class="card">${porNivel.length ? porNivel.map(x => `<div class="ocup" title="${x.oc} de ${x.cupo} lugares"><span>${esc(x.n)}</span><div class="track"><i style="width:${x.cupo ? Math.round(x.oc / x.cupo * 100) : 0}%"></i></div><span class="val">${x.oc}/${x.cupo}</span></div>`).join('') : '<div class="empty">No hay grupos con clases por delante.</div>'}</div>
 
@@ -1588,6 +1607,83 @@ function pintarPanel() {
     <div class="card" style="padding:4px 14px">${lista.length ? lista.map(m => { const al = S.alumnos.find(x => x.id === m.alumnoId); return `<button type="button" class="mov" data-edit-mov="${m.id}">
       <div><div class="c">${esc(m.concepto)}${al ? ' · ' + esc(al.nombre) : ''}</div><div class="d">${corta(m.fecha)} · ${esc(m.medio)}${m.nota ? ' · ' + esc(m.nota) : ''}</div></div>
       <div class="m ${m.tipo === 'gasto' ? 'out' : ''}">${m.tipo === 'gasto' ? '−' : '+'}${plata(m.monto)}</div></button>`; }).join('') : '<div class="empty">No hay movimientos en este período.</div>'}</div>`;
+}
+
+/* ---------- Gastos fijos, punto de equilibrio y de dónde vienen los alumnos ---------- */
+const ES_PUBLICIDAD = o => o === ORIGENES[0];
+// Gastos que ya están en la lista de fijos: no se vuelven a restar si además se registran como gasto
+const CONCEPTOS_FIJOS = ['Alquiler', 'Publicidad', 'Servicios'];
+const totalFijos = () => (S.config.fijos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0);
+const fijoPublicidad = () => (S.config.fijos || []).filter(x => /publicidad/i.test(x.concepto)).reduce((t, x) => t + (Number(x.monto) || 0), 0);
+const origenDe = a => (S.config.origenes || {})[a.id] || '';
+const mismaPersona = (a, o) => o.id !== a.id && ((telWa(o.tel) && telWa(o.tel) === telWa(a.tel)) || (norm(o.nombre) && norm(o.nombre) === norm(a.nombre)));
+function mesDelFiltro() {
+  if (fPeriodo === 'Todo') return '';
+  const mes = hoyISO().slice(0, 7);
+  if (fPeriodo === 'Este mes') return mes;
+  const d = dateOf(mes + '-01'); d.setMonth(d.getMonth() - 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function finanzasHTML(movs) {
+  const mes = mesDelFiltro();
+  if (!mes) return '<h2>Punto de equilibrio</h2><div class="card"><p class="hint" style="margin:0">Elegí "Este mes" o "Mes pasado" para ver si cubriste los gastos fijos.</p></div>';
+  const cobrado = movs.filter(m => m.tipo === 'ingreso').reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const variables = movs.filter(m => m.tipo === 'gasto' && !CONCEPTOS_FIJOS.includes(m.concepto)).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const fijos = totalFijos(), necesita = fijos + variables, resultado = cobrado - necesita;
+  const pct = necesita ? Math.min(100, Math.round(cobrado / necesita * 100)) : 100;
+  const esteMes = mes === hoyISO().slice(0, 7);
+  const deben = esteMes ? S.alumnos.filter(a => OCUPAN.includes(a.estado) && grupoActivo(grupoPorId(a.grupoId) || { fechas: [] })).reduce((t, a) => t + saldoDe(a), 0) : 0;
+  const cuotaInt = Number((S.config.precios.Intermedio || {}).cuota) || 0;
+  const faltan = Math.max(0, -resultado);
+  return `<h2>Punto de equilibrio · ${mes === hoyISO().slice(0, 7) ? 'este mes' : 'mes pasado'}</h2>
+    <div class="card">
+      <div class="row"><span>Gastos fijos</span><span class="spacer"></span><b>${plata(fijos)}</b></div>
+      <div class="row" style="margin-top:4px"><span>Materiales y otros gastos registrados</span><span class="spacer"></span><b>${plata(variables)}</b></div>
+      <div class="row" style="margin-top:4px"><span>Cobrado</span><span class="spacer"></span><b>${plata(cobrado)}</b></div>
+      <div class="ocup" style="grid-template-columns:1fr 48px;margin-top:10px"><div class="track"><i style="width:${pct}%;background:${resultado >= 0 ? '#3E7B4A' : 'var(--gold)'}"></i></div><b>${pct}%</b></div>
+      ${resultado >= 0
+        ? `<div class="alert ok-alert" style="margin-top:8px"><b>✓ Gastos cubiertos.</b> Te quedan <b>${plata(resultado)}</b> de ganancia${esteMes ? ' hasta hoy' : ''}.</div>`
+        : `<div class="alert soft" style="margin-top:8px"><b>Faltan ${plata(faltan)}</b> para cubrir los gastos${esteMes ? ' de este mes' : ''}${cuotaInt ? ` · equivale a unas <b>${Math.ceil(faltan / cuotaInt)} cuota${Math.ceil(faltan / cuotaInt) === 1 ? '' : 's'} de Intermedio</b>` : ''}.${esteMes && deben ? `<br>Te deben <b>${plata(deben)}</b>: si lo cobrás, ${deben >= faltan ? `cubrís los gastos y te quedan ${plata(deben - faltan)}` : `te faltarían ${plata(faltan - deben)}`}.` : ''}</div>`}
+      <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-fijos>Editar gastos fijos</button></div>
+      <p class="hint">Alquiler, publicidad y servicios se toman de la lista de gastos fijos: no hace falta registrarlos también como gasto. Los materiales sí, registralos como gasto para que se descuenten.</p>
+    </div>
+    ${origenHTML(mes)}`;
+}
+function origenHTML(mes) {
+  const nuevos = S.alumnos.filter(a => String(a.alta || '').slice(0, 7) === mes && a.estado !== 'Baja');
+  const conDato = nuevos.filter(origenDe);
+  const pagan = a => { const g = grupoPorId(a.grupoId); return g && g.nivel !== 'Clase a la gorra' && OCUPAN.includes(a.estado); };
+  const filas = ORIGENES.map(o => { const l = conDato.filter(a => origenDe(a) === o); return { o, n: l.length, men: l.filter(pagan).length }; }).filter(x => x.n);
+  const pub = conDato.filter(a => ES_PUBLICIDAD(origenDe(a))), pubMen = pub.filter(pagan).length, gastoPub = fijoPublicidad();
+  // Paso de la gorra a un nivel: los que vinieron a la gorra y también están en otro nivel
+  const gorra = S.alumnos.filter(a => { const g = grupoPorId(a.grupoId); return g && g.nivel === 'Clase a la gorra' && OCUPAN.includes(a.estado) && fechasOrd(g).slice(-1)[0] < hoyISO(); });
+  const siguieron = gorra.filter(a => S.alumnos.some(o => mismaPersona(a, o) && pagan(o))).length;
+  return `<h2>De dónde vienen los alumnos</h2>
+    <div class="card">
+      ${nuevos.length ? `<p class="hint" style="margin-top:0">${nuevos.length} anotado${nuevos.length === 1 ? '' : 's'} en el mes · ${conDato.length} con el dato cargado.</p>` : '<p class="hint" style="margin-top:0">Todavía no hay anotados nuevos en este mes.</p>'}
+      ${filas.length ? `<table class="tabla"><thead><tr><th>Cómo llegó</th><th class="n">Anotados</th><th class="n">En un nivel</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.o)}</td><td class="n">${x.n}</td><td class="n">${x.men}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${gastoPub ? `<div class="row" style="margin-top:10px"><span>Costo por alumno de nivel que trajo la publicidad</span><span class="spacer"></span><b>${pubMen ? plata(gastoPub / pubMen) : '—'}</b></div>
+      <p class="hint">${plata(gastoPub)} de publicidad ÷ ${pubMen} alumno${pubMen === 1 ? '' : 's'} nuevo${pubMen === 1 ? '' : 's'} en Inicial, Intermedio, Avanzado o intensivos que llegaron por publicidad.${pub.length > pubMen ? ` Además trajo ${pub.length - pubMen} a la clase a la gorra.` : ''}</p>` : ''}
+      ${gorra.length ? `<div class="row" style="margin-top:10px"><span>De la gorra pasaron a un nivel</span><span class="spacer"></span><b>${siguieron} de ${gorra.length} (${Math.round(siguieron / gorra.length * 100)}%)</b></div>` : ''}
+      <p class="hint">El dato "¿Cómo nos conoció?" se carga en la ficha de cada alumno.</p>
+    </div>`;
+}
+function hojaFijos() {
+  const fila = x => `<div class="row fijo" style="margin-top:8px"><input class="in" name="concepto" value="${esc(x.concepto)}" placeholder="Concepto" style="flex:1.4"><input class="in" name="monto" inputmode="numeric" value="${x.monto ? Number(x.monto).toLocaleString('es-AR') : ''}" placeholder="$ por mes" style="flex:1"><button type="button" class="iconbtn" data-quitar-fijo aria-label="Quitar">✕</button></div>`;
+  abrirHoja(`${cabecera('Gastos fijos por mes')}
+    <p class="sub">Lo que pagás todos los meses aunque no haya clases. Si la publicidad cambia de una semana a otra, poné el promedio del mes.</p>
+    <form id="f-fijos"><div id="fijos-list">${(S.config.fijos || []).map(fila).join('')}</div>
+      <button type="button" class="btn sm ghost" id="add-fijo" style="margin-top:10px">+ Agregar gasto</button>
+      <p class="hint" id="fijos-total"></p>
+      <div class="row" style="margin-top:6px"><button type="submit" class="btn primary">Guardar</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div>
+    </form>`);
+  const f = $('#f-fijos');
+  const leer = () => [...f.querySelectorAll('.fijo')].map((r, i) => ({ id: 'f-' + i, concepto: r.querySelector('[name=concepto]').value.trim(), monto: parseInt(r.querySelector('[name=monto]').value.replace(/\D/g, ''), 10) || 0 })).filter(x => x.concepto);
+  const total = () => { $('#fijos-total').innerHTML = `Total por mes: <b>${plata(leer().reduce((t, x) => t + x.monto, 0))}</b>`; };
+  f.addEventListener('input', total); total();
+  f.addEventListener('click', e => { if (e.target.closest('[data-quitar-fijo]')) { e.target.closest('.fijo').remove(); total(); } });
+  $('#add-fijo').addEventListener('click', () => { $('#fijos-list').insertAdjacentHTML('beforeend', fila({ concepto: '', monto: '' })); total(); });
+  f.addEventListener('submit', e => { e.preventDefault(); S.config.fijos = leer(); guardarConfig(); cerrarHoja(); pintar(); toast('Gastos fijos guardados.'); });
 }
 
 function materialesHTML(conLugar, activos) {
@@ -1672,6 +1768,7 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if ('cerrar' in d) return cerrarHoja();
   if ('extender' in d) return hojaExtender();
+  if ('fijos' in d) return hojaFijos();
   if ('extenderOk' in d) return aplicarExtender();
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
@@ -1802,7 +1899,8 @@ function aplicarDrive(j) {
       CLAVES_EXTRA.forEach(k => {
         if (S.config[k] !== undefined || !local || local[k] === undefined) return;
         S.config[k] = local[k];
-        if (!(Array.isArray(local[k]) && !local[k].length)) faltaban = true;
+        const vacio = (Array.isArray(local[k]) && !local[k].length) || (local[k] && typeof local[k] === 'object' && !Array.isArray(local[k]) && !Object.keys(local[k]).length);
+        if (!vacio) faltaban = true;
       });
       normalizarConfig();
       if (faltaban) enviar({ action: 'guardarConfig', data: configParaEnviar() });
