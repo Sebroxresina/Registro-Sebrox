@@ -69,6 +69,7 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .btn.danger{color:var(--warn);border-color:#E9B9B5;background:transparent}
 .btn.sm{min-height:36px;padding:6px 10px;font-size:13px;border-radius:10px}
 .btn.block{width:100%}
+.e-chip.via-g{background:#F9E3D2;color:#7A3510}
 .alert.ok-alert{border-color:#B9D9B9;background:#EAF4EA;color:#245C2A}
 .btn.pago{background:#EAF4EA;border-color:#B9D9B9;color:#245C2A;font-weight:700}
 .ok-chip{background:#EAF4EA;color:#245C2A}
@@ -460,6 +461,7 @@ function normalizarConfig() {
   if (!Array.isArray(S.config.pases)) S.config.pases = [];
   if (!Array.isArray(S.config.fijos)) S.config.fijos = FIJOS_ORIG.map(x => ({ ...x }));
   if (!S.config.origenes || typeof S.config.origenes !== 'object' || Array.isArray(S.config.origenes)) S.config.origenes = {};
+  if (!S.config.viaGorra || typeof S.config.viaGorra !== 'object' || Array.isArray(S.config.viaGorra)) S.config.viaGorra = {};
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -534,11 +536,11 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla guarda precios, materiales, insumos, productos, clases y cambios de fecha.
 // Los pases de grupo viajan adentro de "cambios" (marcados con tipo: 'pase') porque la planilla no conoce otra clave.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra'];
 // Los gastos fijos y el origen de cada alumno también viajan adentro de "cambios" (tipo: 'extra')
 function configParaEnviar() {
-  const { pases, fijos, origenes, ...resto } = S.config;
-  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {} };
+  const { pases, fijos, origenes, viaGorra, ...resto } = S.config;
+  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {} };
   return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' })), extra] };
 }
 function desempacarConfig(cfg) {
@@ -549,7 +551,7 @@ function desempacarConfig(cfg) {
     const ps = cfg.cambios.filter(c => c && c.tipo === 'pase');
     if (ps.length) cfg.pases = ps.map(({ tipo, ...p }) => p);
     const ex = cfg.cambios.find(c => c && c.tipo === 'extra');
-    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; }
+    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; }
     cfg.cambios = cfg.cambios.filter(c => !(c && (c.tipo === 'pase' || c.tipo === 'extra')));
   }
   return cfg;
@@ -681,7 +683,7 @@ function hojaTodo(tipo) {
     <p class="sub">El botón de WhatsApp abre el chat con el mensaje ya escrito; vos solo tocás enviar. Queda marcado en este dispositivo.</p>
     <div class="card" style="padding:4px 14px">${l.length ? l.map(x => { const g = grupoPorId(x.a.grupoId), hecho = avisos[x.k]; return `<div class="al${hecho ? ' hecho' : ''}">
       <div><div class="nm">${esc(x.a.nombre)}</div><div class="det">${g ? esc(g.nivel) + ' · ' : ''}${esc(x.det)}</div>${hecho ? `<div style="margin-top:4px"><span class="e-chip">✓ Escrito el ${corta(hecho)}</span></div>` : ''}</div>
-      <div class="acts"><button type="button" class="btn sm wa" data-aviso="${tipo}|${x.a.id}|${esc(x.k)}">${hecho ? 'Otra vez' : 'WhatsApp'}</button>${hecho ? '' : `<button type="button" class="iconbtn" data-aviso-ok="${tipo}|${esc(x.k)}" title="Marcar como hecho sin escribir" aria-label="Marcar como hecho">✓</button>`}</div></div>`; }).join('')
+      <div class="acts">${tipo === 'seg' ? pasarBtn(x.a) : ''}<button type="button" class="btn sm wa" data-aviso="${tipo}|${x.a.id}|${esc(x.k)}">${hecho ? 'Otra vez' : 'WhatsApp'}</button>${hecho ? '' : `<button type="button" class="iconbtn" data-aviso-ok="${tipo}|${esc(x.k)}" title="Marcar como hecho sin escribir" aria-label="Marcar como hecho">✓</button>`}</div></div>`; }).join('')
       : '<div class="empty">No hay nadie en esta lista.</div>'}</div>
     <p class="hint">El mensaje se cambia en Administración → Mensajes de WhatsApp.</p>`);
 }
@@ -951,7 +953,8 @@ function pintarAlumnos() {
     });
   const porNombre = {};
   S.alumnos.forEach(a => { const k = norm(a.nombre); if (k) (porNombre[k] = porNombre[k] || []).push(a); });
-  const dups = Object.values(porNombre).filter(x => x.length > 1);
+  // El que vino a la gorra y después se anotó en un nivel no es un repetido
+  const dups = Object.values(porNombre).filter(x => x.filter(esGorra).length > 1 || x.filter(a => !esGorra(a)).length > 1);
   $('#al-dup').innerHTML = dups.length ? `<div class="alert soft"><b>Posibles repetidos:</b> ${dups.map(x => `${esc(x[0].nombre)} (${x.length} veces)`).join(', ')}. Si es la misma persona que viene otro día, borrá el repetido y usá "Cambiar fecha" en su ficha.</div>` : '';
   $('#al-list').innerHTML = lista.length ? lista.map(a => {
     const g = grupoPorId(a.grupoId);
@@ -959,7 +962,7 @@ function pintarAlumnos() {
       <div><div class="nm">${esc(a.nombre)}</div>
         <div class="det">${g ? esc(g.nivel) + ' · ' + esc(fechasTextoAlumno(a)) + ' · ' + horario(g) : 'Sin grupo'}${cambiosDe(a).length ? ' · <span class="cambio">cambió fecha</span>' : ''}</div>
         ${a.edad || a.domicilio ? `<div class="det">${[a.edad ? esc(a.edad) + ' años' : '', esc(a.domicilio || '')].filter(Boolean).join(' · ')}</div>` : ''}
-        <div class="row" style="margin-top:5px">${chipEstado(a.estado)}${pagadoDe(a) ? `<span class="e-chip">Pagó ${plata(pagadoDe(a))}</span>` : ''}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</div></div>
+        <div class="row" style="margin-top:5px">${chipEstado(a.estado)}${viaChip(a)}${pagadoDe(a) ? `<span class="e-chip">Pagó ${plata(pagadoDe(a))}</span>` : ''}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}</div></div>
       <div class="acts">
         ${cuotaBtn(a)}
         <button type="button" class="btn sm wa" data-wa="${a.id}" aria-label="Escribir a ${esc(a.nombre)} por WhatsApp">WhatsApp</button>
@@ -1027,7 +1030,7 @@ function hojaGrupo(id) {
     ${g.nota ? `<div class="alert soft">⚠️ ${esc(g.nota)}</div>` : ''}
     <div class="card" style="padding:4px 14px">${als.length ? als.map(a => `<div class="al">
       <div><div class="nm">${esc(a.nombre)}</div><div class="row" style="margin-top:4px">${chipEstado(a.estado)}${saldoDe(a) ? `<span class="saldo">Debe ${plata(saldoDe(a))}</span>` : ''}${cambiosDe(a).map(c => `<span class="cambio">${corta(c.de)} → ${diaDe(c.a)} ${corta(c.a)}</span>`).join('')}<span class="det">${a.edad ? esc(a.edad) + ' años · ' : ''}${esc(a.tel || '')}</span></div></div>
-      <div class="acts">${cuotaBtn(a)}<button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button><button type="button" class="iconbtn" data-edit-al="${a.id}" aria-label="Editar ${esc(a.nombre)}">✎</button></div></div>`).join('')
+      <div class="acts">${pasarBtn(a)}${cuotaBtn(a)}<button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button><button type="button" class="iconbtn" data-edit-al="${a.id}" aria-label="Editar ${esc(a.nombre)}">✎</button></div></div>`).join('')
       : '<div class="empty">Todavía no hay nadie anotado en este grupo.</div>'}</div>
     ${(() => { const v = S.config.cambios.filter(c => c.grupoId === g.id).map(c => ({ c, al: S.alumnos.find(a => a.id === c.alumnoId) })).filter(x => x.al);
       return v.length ? `<div class="alert soft"><b>Vienen de otro grupo:</b> ${v.map(x => `${esc(x.al.nombre)} el ${diaDe(x.c.a)} ${corta(x.c.a)}`).join(', ')}.</div>` : ''; })()}
@@ -1054,11 +1057,15 @@ function opcionesGrupo(sel) {
   }).join('');
 }
 
-function hojaAlumno(id, grupoId) {
-  const a = id ? S.alumnos.find(x => x.id === id) : { id: '', nombre: '', tel: '', edad: '', domicilio: '', grupoId: grupoId || '', estado: 'Reservó', notas: '' };
+function hojaAlumno(id, grupoId, previo) {
+  const pre = previo || {};
+  const a = id ? S.alumnos.find(x => x.id === id) : { id: '', nombre: pre.nombre || '', tel: pre.tel || '', edad: pre.edad || '', domicilio: pre.domicilio || '', grupoId: grupoId || '', estado: 'Reservó', notas: pre.notas || '' };
   if (!a) return;
+  const origenSel = id ? origenDe(a) : (pre.origen || '');
+  const viaSel = id ? ((S.config.viaGorra || {})[a.id] || '') : (pre.viaGorra || '');
   abrirHoja(`${cabecera(id ? 'Editar alumno' : 'Anotar alumno')}
     <form id="f-al">
+      ${pre.nombre ? '<div class="alert ok-alert">Se anota en Inicial con los datos de la clase a la gorra. Revisá el grupo y tocá <b>Anotar</b>.</div>' : ''}
       <label class="f">Nombre y apellido<input class="in" name="nombre" required value="${esc(a.nombre)}" autocomplete="off"></label>
       <div class="grid2">
         <label class="f">WhatsApp<input class="in" name="tel" inputmode="tel" placeholder="11 2345 6789" value="${esc(a.tel)}"></label>
@@ -1079,12 +1086,15 @@ function hojaAlumno(id, grupoId) {
         ${pasesDe(a).map(p => { const dg = grupoPorId(p.deGrupo), ag = grupoPorId(p.aGrupo); return `<div class="row" style="margin-top:8px"><span class="cambio">🔀 Desde el ${corta(p.desde)}: ${dg ? esc(dg.nivel) + ' ' + diaDe(fechasOrd(dg)[0] || p.desde) + ' ' + horario(dg) : 'otro grupo'} → ${ag ? esc(ag.nivel) + ' ' + diaDe(fechasOrd(ag)[0] || p.desde) + ' ' + horario(ag) : ''}</span><span class="spacer"></span>${p === pasesDe(a).slice(-1)[0] ? `<button type="button" class="btn sm ghost" data-deshacer-pase="${p.id}">Deshacer</button>` : ''}</div>`; }).join('')}
         <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-tarde="${a.id}">⏭ Arranca más tarde</button><button type="button" class="btn sm" data-pase="${a.id}">🔀 Pasar a otro grupo</button></div>
         <p class="hint"><b>Cambiar fecha</b>: viene un solo día en otra fecha y sigue con su grupo. <b>Arranca más tarde</b>: no vino a su primera clase y arranca otro día (después se acomoda a su grupo). <b>Pasar a otro grupo</b>: desde una fecha queda fijo en otro día y horario; lo que pagó no se toca. Guardá antes los otros cambios de la ficha.</p></div>` : ''}
-      <label class="f">¿Cómo nos conoció?<select class="in" name="origen"><option value="">— Sin dato —</option>${ORIGENES.map(o => `<option ${o === origenDe(a) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+      <div class="grid2">
+        <label class="f">¿Cómo nos conoció?<select class="in" name="origen"><option value="">— Sin dato —</option>${ORIGENES.map(o => `<option ${o === origenSel ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+        <label class="f">¿Vino de la clase a la gorra?<select class="in" name="via"><option value="" ${viaSel ? '' : 'selected'}>Automático${id && !esGorra(a) ? (vinoGorraAuto(a) ? ' (sí)' : ' (no)') : ''}</option><option value="si" ${viaSel === 'si' ? 'selected' : ''}>Sí</option><option value="no" ${viaSel === 'no' ? 'selected' : ''}>No, directo</option></select></label>
+      </div>
       <label class="f">Notas<textarea class="in" name="notas" placeholder="Por ejemplo: viene con una amiga, pagó por transferencia…">${esc(a.notas)}</textarea></label>
       <p class="hint" id="al-aviso"></p>
       <div class="row" style="margin-top:6px">
         <button type="submit" class="btn primary">${id ? 'Guardar cambios' : 'Anotar'}</button>
-        ${id ? `<button type="button" class="btn wa" data-wa="${a.id}">WhatsApp</button><span class="spacer"></span><button type="button" class="btn danger" data-borrar-al="${a.id}">Borrar</button>` : ''}
+        ${id ? `${pasarBtn(a)}<button type="button" class="btn wa" data-wa="${a.id}">WhatsApp</button><span class="spacer"></span><button type="button" class="btn danger" data-borrar-al="${a.id}">Borrar</button>` : ''}
       </div>
     </form>`);
   const f = $('#f-al');
@@ -1104,7 +1114,10 @@ function hojaAlumno(id, grupoId) {
     const i = S.alumnos.findIndex(x => x.id === datos.id);
     if (i >= 0) S.alumnos[i] = datos; else S.alumnos.push(datos);
     guardarLocal(); enviar({ action: 'guardarAlumno', data: datos });
-    if ((f.origen.value || '') !== origenDe(datos)) { if (f.origen.value) S.config.origenes[datos.id] = f.origen.value; else delete S.config.origenes[datos.id]; guardarConfig(); }
+    let cambioCfg = false;
+    if ((f.origen.value || '') !== origenDe(datos)) { if (f.origen.value) S.config.origenes[datos.id] = f.origen.value; else delete S.config.origenes[datos.id]; cambioCfg = true; }
+    if ((f.via.value || '') !== ((S.config.viaGorra || {})[datos.id] || '')) { if (f.via.value) S.config.viaGorra[datos.id] = f.via.value; else delete S.config.viaGorra[datos.id]; cambioCfg = true; }
+    if (cambioCfg) guardarConfig();
     const cobro = !id && f.cobro ? parseInt(f.cobro.value.replace(/\D/g, ''), 10) || 0 : 0;
     if (cobro > 0) guardarMov({ id: nuevoId('m-'), fecha: hoyISO(), tipo: 'ingreso', concepto: f.cobroConcepto.value, monto: cobro, medio: f.cobroMedio.value, nota: '', alumnoId: datos.id, grupoId: datos.grupoId });
     cerrarHoja(); pintar(); toast(id ? 'Cambios guardados.' : `${nombre} quedó anotado.`);
@@ -1611,6 +1624,22 @@ function pintarPanel() {
 
 /* ---------- Gastos fijos, punto de equilibrio y de dónde vienen los alumnos ---------- */
 const ES_PUBLICIDAD = o => o === ORIGENES[0];
+// ¿Vino de la clase a la gorra? Se detecta solo (mismo WhatsApp o nombre en un grupo de la gorra) o se marca a mano
+const esGorra = a => { const g = grupoPorId(a.grupoId); return !!g && g.nivel === 'Clase a la gorra'; };
+const vinoGorraAuto = a => S.alumnos.some(o => o.id !== a.id && esGorra(o) && !['Baja', 'Interesado'].includes(o.estado) && mismaPersona(a, o));
+function vinoDeGorra(a) { const m = (S.config.viaGorra || {})[a.id]; return m === 'si' ? true : m === 'no' ? false : vinoGorraAuto(a); }
+const viaChip = a => esGorra(a) || !grupoPorId(a.grupoId) ? '' : vinoDeGorra(a) ? '<span class="e-chip via-g">Vino de la gorra</span>' : '<span class="e-chip">Directo</span>';
+// Un alumno de la gorra que ya está anotado en otro nivel
+const yaSiguio = a => S.alumnos.some(o => mismaPersona(a, o) && !esGorra(o) && grupoPorId(o.grupoId) && o.estado !== 'Baja');
+const pasarBtn = a => esGorra(a) && a.estado !== 'Baja' && !yaSiguio(a) ? `<button type="button" class="btn sm pago" data-pasar-ini="${a.id}">→ Inicial</button>` : '';
+function pasarAInicial(alId) {
+  const a = S.alumnos.find(x => x.id === alId); if (!a) return;
+  const h = hoyISO();
+  const ini = S.grupos.filter(g => g.nivel === 'Inicial' && fechasOrd(g).some(f => f >= h)).sort((x, y) => (ocupados(x) >= x.cupo) - (ocupados(y) >= y.cupo) || (fechasOrd(x).find(f => f >= h) || '').localeCompare(fechasOrd(y).find(f => f >= h) || ''));
+  const g = grupoPorId(a.grupoId), fecha = g ? fechasOrd(g).slice(-1)[0] : '';
+  hojaAlumno('', ini[0] ? ini[0].id : '', { nombre: a.nombre, tel: a.tel, edad: a.edad || '', domicilio: a.domicilio || '', origen: origenDe(a), viaGorra: 'si',
+    notas: `Vino a la clase a la gorra${fecha ? ' del ' + corta(fecha) : ''}.` });
+}
 // Gastos que ya están en la lista de fijos: no se vuelven a restar si además se registran como gasto
 const CONCEPTOS_FIJOS = ['Alquiler', 'Publicidad', 'Servicios'];
 const totalFijos = () => (S.config.fijos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0);
@@ -1664,6 +1693,9 @@ function origenHTML(mes) {
       ${filas.length ? `<table class="tabla"><thead><tr><th>Cómo llegó</th><th class="n">Anotados</th><th class="n">En un nivel</th></tr></thead><tbody>${filas.map(x => `<tr><td>${esc(x.o)}</td><td class="n">${x.n}</td><td class="n">${x.men}</td></tr>`).join('')}</tbody></table>` : ''}
       ${gastoPub ? `<div class="row" style="margin-top:10px"><span>Costo por alumno de nivel que trajo la publicidad</span><span class="spacer"></span><b>${pubMen ? plata(gastoPub / pubMen) : '—'}</b></div>
       <p class="hint">${plata(gastoPub)} de publicidad ÷ ${pubMen} alumno${pubMen === 1 ? '' : 's'} nuevo${pubMen === 1 ? '' : 's'} en Inicial, Intermedio, Avanzado o intensivos que llegaron por publicidad.${pub.length > pubMen ? ` Además trajo ${pub.length - pubMen} a la clase a la gorra.` : ''}</p>` : ''}
+      ${(() => { const nv = nuevos.filter(a => !esGorra(a) && grupoPorId(a.grupoId)); if (!nv.length) return '';
+        const vg = nv.filter(vinoDeGorra).length;
+        return `<div class="row" style="margin-top:10px"><span>Nuevos en un nivel este mes</span><span class="spacer"></span><b>${vg} vinieron de la gorra · ${nv.length - vg} directo</b></div>`; })()}
       ${gorra.length ? `<div class="row" style="margin-top:10px"><span>De la gorra pasaron a un nivel</span><span class="spacer"></span><b>${siguieron} de ${gorra.length} (${Math.round(siguieron / gorra.length * 100)}%)</b></div>` : ''}
       <p class="hint">El dato "¿Cómo nos conoció?" se carga en la ficha de cada alumno.</p>
     </div>`;
@@ -1769,6 +1801,7 @@ document.addEventListener('click', e => {
   if ('cerrar' in d) return cerrarHoja();
   if ('extender' in d) return hojaExtender();
   if ('fijos' in d) return hojaFijos();
+  if (d.pasarIni) return pasarAInicial(d.pasarIni);
   if ('extenderOk' in d) return aplicarExtender();
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
