@@ -208,6 +208,11 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
 .itrow small,.insrow small{font-size:11px;color:var(--muted);font-weight:600}
 .itrow label,.insrow label{display:flex;flex-direction:column;gap:3px;min-width:0}
 .itrow .nota{grid-column:1/-1}
+.cbloque{border-left:3px solid var(--gold,#b98b3e);padding:2px 0 4px 10px;margin:12px 0}
+.cbloque h4{margin:4px 0 2px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline}
+.cbloque h4 small{font-weight:600;color:var(--muted)}
+.cbloque .vacio{font-size:13px;color:var(--muted);margin:6px 0}
+.itrow .icosto{font-size:12px;color:var(--muted);align-self:center}
 .insrow{display:grid;grid-template-columns:minmax(0,1fr) 74px 84px 96px 36px;gap:6px;align-items:end;margin:8px 0;padding-bottom:8px;border-bottom:1px dashed var(--line)}
 @media (max-width:520px){.insrow{grid-template-columns:1fr 1fr 1fr 36px}.insrow .nom{grid-column:1/-1}}
 .costo{font-variant-numeric:tabular-nums;font-weight:700}
@@ -1400,21 +1405,28 @@ function hojaProductos(nivel) {
   const prods = (S.config.productos[nivel] || []).map(p => ({ ...p, items: (p.items || []).map(it => ({ ...it })) }));
   const ins = S.config.insumos, c = verCostos();
   const optIns = sel => `<option value="">— Insumo —</option>` + ins.map(i => `<option value="${esc(i.id)}" ${i.id === sel ? 'selected' : ''}>${esc(i.nombre)} (${UNIDADES[i.unidad] || i.unidad})</option>`).join('');
-  const optClase = (n, sel) => Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${i + 1 === Number(sel) ? 'selected' : ''}>Clase ${i + 1}</option>`).join('');
-  const filaItem = (it, n) => `<div class="itrow" data-id="${esc(it.id)}">
+  const UNOM = { g: 'Gramos', ml: 'Mililitros', u: 'Unidades', cm: 'Centímetros' };
+  const etiquetaCant = id => { const i = insumoPorId(id); return (i ? (UNOM[i.unidad] || i.unidad) : 'Cantidad') + ' por alumno'; };
+  const filaItem = it => `<div class="itrow" data-id="${esc(it.id)}">
       <label class="ins"><small>Insumo</small><select class="in" name="insumo">${optIns(it.insumoId)}</select></label>
-      <label><small>Por alumno</small><input class="in" name="cant" inputmode="decimal" value="${esc(it.cant || '')}" placeholder="100"></label>
-      <label><small>Clase</small><select class="in" name="clase">${optClase(n, it.clase || 1)}</select></label>
+      <label><small class="lcant">${etiquetaCant(it.insumoId)}</small><input class="in" name="cant" inputmode="decimal" value="${esc(it.cant || '')}" placeholder="Ej: 100"></label>
+      <span class="icosto"></span>
       <button type="button" class="iconbtn" data-quitar-item aria-label="Quitar material">✕</button>
       <input class="in nota" name="nota" value="${esc(it.nota || '')}" placeholder="Para qué (opcional): río, acabado, base…" aria-label="Para qué se usa"></div>`;
+  const bloque = (n, items) => `<div class="cbloque" data-clase="${n}">
+      <h4>Clase ${n}${c ? ' <small>Por alumno: <b class="ccosto">$0</b></small>' : ''}</h4>
+      <div class="items">${items.map(filaItem).join('')}</div>
+      ${items.length ? '' : '<p class="vacio">Sin materiales en esta clase.</p>'}
+      <button type="button" class="btn sm ghost" data-add-item>+ Material para la clase ${n}</button></div>`;
+  const bloques = p => { const n = Math.max(1, p.clases || 1); return Array.from({ length: n }, (_, i) => bloque(i + 1, (p.items || []).filter(it => Math.min(n, Number(it.clase) || 1) === i + 1))).join(''); };
   const filaProd = p => `<div class="prod" data-id="${esc(p.id)}">
       <div class="row"><input class="in" name="nombre" value="${esc(p.nombre)}" placeholder="Nombre del producto" aria-label="Producto">
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);font-weight:600">Clases<input class="in" name="clases" type="number" min="1" max="12" value="${esc(p.clases || 1)}" style="width:64px"></label>
         <button type="button" class="iconbtn" data-quitar-prod aria-label="Quitar producto">✕</button></div>
-      <div class="items">${(p.items || []).map(it => filaItem(it, p.clases || 1)).join('')}</div>
-      <div class="row" style="margin-top:6px"><button type="button" class="btn sm ghost" data-add-item>+ Material</button><span class="spacer"></span>${c ? '<span class="hint" style="margin:0">Por alumno: <b class="costo">$0</b></span>' : ''}</div></div>`;
+      <div class="bloques">${bloques(p)}</div>
+      ${c ? '<div class="row" style="margin-top:6px"><span class="spacer"></span><span class="hint" style="margin:0">Total por alumno: <b class="costo">$0</b></span></div>' : ''}</div>`;
   abrirHoja(`${cabecera('Productos · ' + esc(nivel))}
-    <p class="sub">Para cada material poné cuánto usa <b>un alumno</b> y en qué clase. La cantidad va en la unidad del insumo (gramos, unidades…).</p>
+    <p class="sub">Cada clase tiene su lista de materiales. En cada uno poné cuánto usa <b>un alumno</b> en esa clase: la cantidad va en la unidad del insumo (gramos de resina, unidades de bastidor…).</p>
     ${ins.length ? '' : '<div class="alert soft">Primero cargá los insumos en Administración → Insumos y precios.</div>'}
     <form id="f-prod">
       <div id="prod-list">${(prods.length ? prods : [{ id: nuevoId('p-'), nombre: '', clases: 1, items: [] }]).map(filaProd).join('')}</div>
@@ -1422,15 +1434,20 @@ function hojaProductos(nivel) {
       <button type="submit" class="btn primary block" style="margin-top:12px">Guardar productos</button>
     </form>`);
   const f = $('#f-prod');
-  const leerItem = r => ({ id: r.dataset.id, insumoId: r.querySelector('[name=insumo]').value, cant: parseFloat(String(r.querySelector('[name=cant]').value).replace(',', '.')) || 0, clase: Number(r.querySelector('[name=clase]').value) || 1, nota: r.querySelector('[name=nota]').value.trim() });
+  const leerItem = r => ({ id: r.dataset.id, insumoId: r.querySelector('[name=insumo]').value, cant: parseFloat(String(r.querySelector('[name=cant]').value).replace(',', '.')) || 0, clase: Math.min(Number(r.closest('.cbloque').dataset.clase) || 1, Math.max(1, parseInt(r.closest('.prod').querySelector('[name=clases]').value, 10) || 1)), nota: r.querySelector('[name=nota]').value.trim() });
   const recalcular = () => {
+    f.querySelectorAll('.itrow').forEach(r => { const it = leerItem(r); r.querySelector('.lcant').textContent = etiquetaCant(it.insumoId); r.querySelector('.icosto').textContent = c && it.insumoId && it.cant ? '≈ ' + plata(costoItem(it)) : ''; });
+    f.querySelectorAll('.cbloque').forEach(b => { const vacio = b.querySelector('.vacio'), hay = b.querySelector('.itrow'); if (vacio) vacio.hidden = !!hay; const cc = b.querySelector('.ccosto'); if (cc) cc.textContent = plata([...b.querySelectorAll('.itrow')].map(leerItem).reduce((s, it) => s + costoItem(it), 0)); });
     if (!c) return;
     f.querySelectorAll('.prod').forEach(pe => { const t = [...pe.querySelectorAll('.itrow')].map(leerItem).reduce((s, it) => s + costoItem(it), 0); const b = pe.querySelector('.costo'); if (b) b.textContent = plata(t); });
   };
   f.addEventListener('input', e => {
     if (e.target.name === 'clases') {
-      const pe = e.target.closest('.prod'), n = Math.max(1, Math.min(12, parseInt(e.target.value, 10) || 1));
-      pe.querySelectorAll('.itrow [name=clase]').forEach(s => { const v = Math.min(n, Number(s.value) || 1); s.innerHTML = optClase(n, v); });
+      const pe = e.target.closest('.prod'), n = Math.max(1, Math.min(12, parseInt(e.target.value, 10) || 1)), cont = pe.querySelector('.bloques');
+      const actuales = cont.querySelectorAll('.cbloque').length;
+      for (let k = actuales + 1; k <= n; k++) cont.insertAdjacentHTML('beforeend', bloque(k, []));
+      // Las clases que sobran se ocultan (si se vuelve a subir el número, reaparecen con sus materiales)
+      cont.querySelectorAll('.cbloque').forEach(b => { b.hidden = Number(b.dataset.clase) > n; });
     }
     recalcular();
   });
@@ -1439,9 +1456,9 @@ function hojaProductos(nivel) {
     const qp = e.target.closest('[data-quitar-prod]'); if (qp) { qp.closest('.prod').remove(); return; }
     const qi = e.target.closest('[data-quitar-item]'); if (qi) { qi.closest('.itrow').remove(); recalcular(); return; }
     const ai = e.target.closest('[data-add-item]');
-    if (ai) { const pe = ai.closest('.prod'), n = Math.max(1, parseInt(pe.querySelector('[name=clases]').value, 10) || 1); pe.querySelector('.items').insertAdjacentHTML('beforeend', filaItem({ id: nuevoId('it-'), insumoId: '', cant: '', clase: 1, nota: '' }, n)); }
+    if (ai) { ai.closest('.cbloque').querySelector('.items').insertAdjacentHTML('beforeend', filaItem({ id: nuevoId('it-'), insumoId: '', cant: '', nota: '' })); recalcular(); }
   });
-  $('#add-prod').addEventListener('click', () => { $('#prod-list').insertAdjacentHTML('beforeend', filaProd({ id: nuevoId('p-'), nombre: '', clases: 1, items: [] })); });
+  $('#add-prod').addEventListener('click', () => { $('#prod-list').insertAdjacentHTML('beforeend', filaProd({ id: nuevoId('p-'), nombre: '', clases: 1, items: [] })); recalcular(); });
   recalcular();
   f.addEventListener('submit', e => {
     e.preventDefault();
