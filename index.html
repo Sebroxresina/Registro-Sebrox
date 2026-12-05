@@ -241,6 +241,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <div id="agenda-choques"></div>
     <button type="button" class="btn sm block" data-extender style="margin:6px 0 4px">📅 Repetir el calendario 2 meses</button>
     <div id="agenda-todo"></div>
+    <div id="agenda-paso"></div>
     <div class="filters" id="agenda-f"></div>
     <div id="agenda-list"></div>
     <div class="row" style="justify-content:center;margin-top:10px"><button type="button" class="btn ghost sm" id="btn-pasadas">Ver también las pasadas</button></div>
@@ -774,6 +775,65 @@ function hojaTodo(tipo) {
     <p class="hint">El mensaje se cambia en Administración → Mensajes de WhatsApp.</p>`);
 }
 
+/* ---------- Terminan el Inicial: dónde puede arrancar su Intermedio ---------- */
+// Cada día y horario tiene dos "turnos" que se alternan cada semana (las clases son cada 15 días).
+const seSolapan = (a, b) => a.inicio < b.fin && b.inicio < a.fin;
+function libreDesde(dia0, hor, clases) {
+  // Primer día (cada 15 días a partir de dia0) en que ese horario queda libre para `clases` fechas seguidas
+  let s = dia0;
+  for (let vuelta = 0; vuelta < 12; vuelta++) {
+    const fs = Array.from({ length: clases }, (_, i) => sumarDias(s, i * 14));
+    let ult = '';
+    S.grupos.forEach(g => {
+      if (!seSolapan(g, hor)) return;
+      (g.fechas || []).forEach(f => { if (fs.includes(f) && f > ult) ult = f; });
+      // Un turno de Inicial sigue abierto todo el tiempo (cada 15 días), aunque todavía no tenga cargadas las fechas futuras
+      const f0 = fechasOrd(g)[0];
+      if (clasesNivel(g) && f0) fs.forEach(f => { if (f >= f0 && Math.round((dateOf(f) - dateOf(f0)) / 864e5) % 14 === 0 && f > ult) ult = f; });
+    });
+    if (!ult) return s;
+    s = sumarDias(ult, 14);
+  }
+  return '';
+}
+function pasoLotes() {
+  const h = hoyISO(), desde = sumarDias(h, -28), hasta = sumarDias(h, 35);
+  const siguio = a => S.alumnos.some(o => o.id !== a.id && mismaPersona(a, o) && o.estado !== 'Baja' && grupoPorId(o.grupoId) && !['Inicial', 'Clase a la gorra'].includes(grupoPorId(o.grupoId).nivel));
+  const lotes = {};
+  S.grupos.filter(g => clasesNivel(g)).forEach(G => alumnosDe(G).forEach(a => {
+    if (a.estado === 'Baja' || siguio(a)) return;
+    const fs = fechasAlumno(a); if (!fs.length) return;
+    const fin = fs[fs.length - 1]; if (fin < desde || fin > hasta) return;
+    const k = G.id + '|' + fin; (lotes[k] = lotes[k] || { G, fin, als: [] }).als.push(a);
+  }));
+  return Object.values(lotes).sort((x, y) => x.fin.localeCompare(y.fin)).map(L => {
+    const h0 = hoyISO(), dia = dateOf(L.fin).getDay();
+    // Horarios para mirar: el del Inicial y los que ya usás ese mismo día de la semana
+    const hors = [{ inicio: L.G.inicio, fin: L.G.fin }];
+    S.grupos.forEach(g => (g.fechas || []).forEach(f => { if (f >= h0 && dateOf(f).getDay() === dia && !hors.some(x => x.inicio === g.inicio && x.fin === g.fin)) hors.push({ inicio: g.inicio, fin: g.fin }); }));
+    const ops = [];
+    hors.forEach((hor, i) => [7, 14].forEach(d => {
+      let s0 = sumarDias(L.fin, d); while (s0 < h0) s0 = sumarDias(s0, 14);
+      const s = libreDesde(s0, hor, 9);
+      const otro = ops.find(o => o.hor.inicio === hor.inicio && o.hor.fin === hor.fin);
+      if (s && otro && s < otro.s) ops.splice(ops.indexOf(otro), 1);
+      if (s && !ops.some(o => o.hor.inicio === hor.inicio && o.hor.fin === hor.fin)) ops.push({ hor, s, mismo: i === 0, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
+    }));
+    ops.sort((x, y) => (x.espera > 35) - (y.espera > 35) || y.mismo - x.mismo || x.s.localeCompare(y.s));
+    return { ...L, ops: ops.slice(0, 3) };
+  });
+}
+function pasoHTML() {
+  const ls = pasoLotes(); if (!ls.length) return '';
+  return `<h2>Terminan el Inicial</h2>${ls.map(L => `<div class="card" style="margin-bottom:10px">
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>${cap(diaDe(L.fin))} ${horario(L.G)}</b><div class="det">${L.als.length} ${L.fin < hoyISO() ? 'terminaron' : 'terminan'} el ${corta(L.fin)} · ${esc(L.als.map(a => a.nombre.split(' ')[0]).join(', '))}</div></div></div>
+      <div class="det" style="margin:8px 0 4px">Turnos libres para su Intermedio, el mismo día:</div>
+      ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.mismo ? ' <span class="e-chip">su mismo horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
+        <button type="button" class="btn sm" data-crear-int="${o.hor.inicio}|${o.hor.fin}|${o.s}">Crear Intermedio</button></div>`).join('')
+        : '<div class="empty">Ese día no hay turnos libres en los próximos meses.</div>'}
+    </div>`).join('')}`;
+}
+
 /* ---------- Choques de horario ---------- */
 function choques() {
   const out = [];
@@ -964,6 +1024,7 @@ function chipEstado(e) { return `<span class="e-chip e-${esc(String(e).split(' '
 function pintarAgenda() {
   $('#agenda-choques').innerHTML = choquesHTML();
   $('#agenda-todo').innerHTML = todoHTML();
+  $('#agenda-paso').innerHTML = pasoHTML();
   $('#agenda-f').innerHTML = filtrosHTML(['Todos', ...NIVELES], fNivel, 'fn');
   const h = hoyISO(), ch = choques();
   const ses = [];
@@ -1586,8 +1647,8 @@ function costosHTML() {
     </div>`;
 }
 
-function hojaGrupoEditar(id) {
-  const g = id ? grupoPorId(id) : { id: '', nivel: 'Inicial', fechas: [hoyISO()], inicio: '15:00', fin: '17:00', cupo: 4, link: '', nota: '' };
+function hojaGrupoEditar(id, pre) {
+  const g = id ? grupoPorId(id) : Object.assign({ id: '', nivel: 'Inicial', fechas: [hoyISO()], inicio: '15:00', fin: '17:00', cupo: 4, link: '', nota: '' }, pre || {});
   if (!g) return;
   const filaFecha = v => `<div class="row"><input class="in" type="date" name="fecha" value="${v}" aria-label="Fecha"><button type="button" class="iconbtn" data-quitar-fecha aria-label="Quitar fecha">✕</button></div>`;
   abrirHoja(`${cabecera(id ? 'Editar grupo' : 'Nuevo grupo')}
@@ -2053,6 +2114,7 @@ document.addEventListener('click', e => {
   if (d.addEn) return hojaAlumno('', d.addEn);
   if (d.editAl) return hojaAlumno(d.editAl);
   if (d.editGrupo) return hojaGrupoEditar(d.editGrupo);
+  if (d.crearInt) { const [ini, fin, s] = d.crearInt.split('|'); return hojaGrupoEditar('', { nivel: 'Intermedio', fechas: Array.from({ length: 5 }, (_, i) => sumarDias(s, i * 14)), inicio: ini, fin, cupo: 4 }); }
   if (d.wa) return hojaWa(d.wa);
   if ('enviar' in d) { const a = S.alumnos.find(x => x.id === d.al); cerrarHoja(); return abrirWa(a, d.enviar ? llenar(CFG.tpl[d.enviar], a) : ''); }
   if ('quitarFecha' in d) { t.parentElement.remove(); return; }
