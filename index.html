@@ -787,9 +787,11 @@ function libreDesde(dia0, hor, clases) {
     S.grupos.forEach(g => {
       if (!seSolapan(g, hor)) return;
       (g.fechas || []).forEach(f => { if (fs.includes(f) && f > ult) ult = f; });
-      // Un turno de Inicial sigue abierto todo el tiempo (cada 15 días), aunque todavía no tenga cargadas las fechas futuras
-      const f0 = fechasOrd(g)[0];
-      if (clasesNivel(g) && f0) fs.forEach(f => { if (f >= f0 && Math.round((dateOf(f) - dateOf(f0)) / 864e5) % 14 === 0 && f > ult) ult = f; });
+      // Los turnos que se repiten siguen ocupando ese horario aunque todavía no tengan cargadas las fechas futuras:
+      // el Inicial cada 15 días, y los intensivos todas las semanas (mismo día y horario, semana siguiente)
+      const fsG = fechasOrd(g), f0 = fsG[0], activo = fsG.some(x => x >= sumarDias(hoyISO(), -30));
+      const paso = clasesNivel(g) ? 14 : INTENSIVOS.includes(g.nivel) ? 7 : 0;
+      if (paso && f0 && activo) fs.forEach(f => { if (f >= f0 && Math.round((dateOf(f) - dateOf(f0)) / 864e5) % paso === 0 && f > ult) ult = f; });
     });
     if (!ult) return s;
     s = sumarDias(ult, 14);
@@ -820,15 +822,24 @@ function pasoLotes() {
       if (s && !ops.some(o => o.hor.inicio === hor.inicio && o.hor.fin === hor.fin)) ops.push({ hor, s, mismo: i === 0, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
     }));
     ops.sort((x, y) => (x.espera > 35) - (y.espera > 35) || y.mismo - x.mismo || x.s.localeCompare(y.s));
-    return { ...L, ops: ops.slice(0, 3) };
+    // Si ese día no hay nada pronto, se suman otros días con su mismo horario
+    const otros = [];
+    if (!ops.some(o => o.espera <= 35)) [1, 2, 3, 4, 5, 6].filter(w => w !== dia).forEach(w => {
+      let s0 = sumarDias(L.fin, 6); while (dateOf(s0).getDay() !== w) s0 = sumarDias(s0, 1);
+      while (s0 < h0) s0 = sumarDias(s0, 7);
+      const s = [libreDesde(s0, L.G, 9), libreDesde(sumarDias(s0, 7), L.G, 9)].filter(Boolean).sort()[0];
+      if (s) otros.push({ hor: { inicio: L.G.inicio, fin: L.G.fin }, s, otroDia: true, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
+    });
+    otros.sort((x, y) => x.s.localeCompare(y.s));
+    return { ...L, ops: [...ops.filter(o => o.espera <= 35), ...otros.slice(0, 2), ...ops.filter(o => o.espera > 35)].slice(0, 4) };
   });
 }
 function pasoHTML() {
   const ls = pasoLotes(); if (!ls.length) return '';
   return `<h2>Terminan el Inicial</h2>${ls.map(L => `<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>${cap(diaDe(L.fin))} ${horario(L.G)}</b><div class="det">${L.als.length} ${L.fin < hoyISO() ? 'terminaron' : 'terminan'} el ${corta(L.fin)} · ${esc(L.als.map(a => a.nombre.split(' ')[0]).join(', '))}</div></div></div>
-      <div class="det" style="margin:8px 0 4px">Turnos libres para su Intermedio, el mismo día:</div>
-      ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.mismo ? ' <span class="e-chip">su mismo horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
+      <div class="det" style="margin:8px 0 4px">Turnos libres para su Intermedio:</div>
+      ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.mismo ? ' <span class="e-chip">su mismo horario</span>' : o.otroDia ? ' <span class="e-chip">otro día, su horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
         <button type="button" class="btn sm" data-crear-int="${o.hor.inicio}|${o.hor.fin}|${o.s}">Crear Intermedio</button></div>`).join('')
         : '<div class="empty">Ese día no hay turnos libres en los próximos meses.</div>'}
     </div>`).join('')}`;
