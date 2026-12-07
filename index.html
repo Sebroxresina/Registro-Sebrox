@@ -845,6 +845,8 @@ function pasoHTML() {
 }
 
 /* ---------- Choques de horario ---------- */
+// Un grupo con alumnos en el que ese día no viene nadie (por ejemplo, todos cambiaron de fecha) no choca con nada
+const nadieViene = (g, f) => S.alumnos.some(x => x.grupoId === g.id && OCUPAN.includes(x.estado)) && asistentes(g, f) === 0;
 function choques() {
   const out = [];
   const gs = S.grupos;
@@ -852,7 +854,7 @@ function choques() {
     const a = gs[i], b = gs[j];
     const seSolapan = a.inicio < b.fin && b.inicio < a.fin;
     if (!seSolapan) continue;
-    fechasOrd(a).forEach(f => { if (fechasOrd(b).includes(f)) out.push({ fecha: f, a, b }); });
+    fechasOrd(a).forEach(f => { if (fechasOrd(b).includes(f) && !nadieViene(a, f) && !nadieViene(b, f)) out.push({ fecha: f, a, b }); });
   }
   return out.sort((x, y) => x.fecha.localeCompare(y.fecha));
 }
