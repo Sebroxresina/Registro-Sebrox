@@ -501,7 +501,8 @@ const corta = iso => { const [, m, d] = iso.split('-'); return `${+d}/${+m}`; };
 const diaDe = iso => DIAS[dateOf(iso).getDay()];
 const hhmm = t => { const [h, m] = String(t || '').split(':'); return m && m !== '00' ? `${+h}:${m}` : `${+h}`; };
 const horario = g => `${hhmm(g.inicio)} a ${hhmm(g.fin)} hs`;
-const fechasOrd = g => (g.fechas || []).slice().sort();
+// Los intensivos son 2 clases: el mismo día y horario, una semana después. Si el grupo tiene cargada una sola fecha, se suma la segunda.
+const fechasOrd = g => { const fs = (g.fechas || []).slice().sort(); if (INTENSIVOS.includes(g.nivel) && fs.length === 1) fs.push(sumarDias(fs[0], 7)); return fs; };
 const diasEntre = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
 function fechasTexto(g) {
   const f = fechasOrd(g);
@@ -786,12 +787,10 @@ function libreDesde(dia0, hor, clases) {
     let ult = '';
     S.grupos.forEach(g => {
       if (!seSolapan(g, hor)) return;
-      (g.fechas || []).forEach(f => { if (fs.includes(f) && f > ult) ult = f; });
-      // Los turnos que se repiten siguen ocupando ese horario aunque todavía no tengan cargadas las fechas futuras:
-      // el Inicial cada 15 días, y los intensivos todas las semanas (mismo día y horario, semana siguiente)
+      fechasOrd(g).forEach(f => { if (fs.includes(f) && f > ult) ult = f; });
+      // El turno de Inicial sigue abierto todo el tiempo (cada 15 días), aunque todavía no tenga cargadas las fechas futuras
       const fsG = fechasOrd(g), f0 = fsG[0], activo = fsG.some(x => x >= sumarDias(hoyISO(), -30));
-      const paso = clasesNivel(g) ? 14 : INTENSIVOS.includes(g.nivel) ? 7 : 0;
-      if (paso && f0 && activo) fs.forEach(f => { if (f >= f0 && Math.round((dateOf(f) - dateOf(f0)) / 864e5) % paso === 0 && f > ult) ult = f; });
+      if (clasesNivel(g) && f0 && activo) fs.forEach(f => { if (f >= f0 && Math.round((dateOf(f) - dateOf(f0)) / 864e5) % 14 === 0 && f > ult) ult = f; });
     });
     if (!ult) return s;
     s = sumarDias(ult, 14);
@@ -812,7 +811,7 @@ function pasoLotes() {
     const h0 = hoyISO(), dia = dateOf(L.fin).getDay();
     // Horarios para mirar: el del Inicial y los que ya usás ese mismo día de la semana
     const hors = [{ inicio: L.G.inicio, fin: L.G.fin }];
-    S.grupos.forEach(g => (g.fechas || []).forEach(f => { if (f >= h0 && dateOf(f).getDay() === dia && !hors.some(x => x.inicio === g.inicio && x.fin === g.fin)) hors.push({ inicio: g.inicio, fin: g.fin }); }));
+    S.grupos.forEach(g => fechasOrd(g).forEach(f => { if (f >= h0 && dateOf(f).getDay() === dia && !hors.some(x => x.inicio === g.inicio && x.fin === g.fin)) hors.push({ inicio: g.inicio, fin: g.fin }); }));
     const ops = [];
     hors.forEach((hor, i) => [7, 14].forEach(d => {
       let s0 = sumarDias(L.fin, d); while (s0 < h0) s0 = sumarDias(s0, 14);
@@ -853,7 +852,7 @@ function choques() {
     const a = gs[i], b = gs[j];
     const seSolapan = a.inicio < b.fin && b.inicio < a.fin;
     if (!seSolapan) continue;
-    (a.fechas || []).forEach(f => { if ((b.fechas || []).includes(f)) out.push({ fecha: f, a, b }); });
+    fechasOrd(a).forEach(f => { if (fechasOrd(b).includes(f)) out.push({ fecha: f, a, b }); });
   }
   return out.sort((x, y) => x.fecha.localeCompare(y.fecha));
 }
@@ -862,7 +861,7 @@ function mismoDia(g) {
   const out = [];
   S.grupos.forEach(o => {
     if (o.id === g.id) return;
-    (g.fechas || []).forEach(f => { if ((o.fechas || []).includes(f)) out.push({ fecha: f, g: o, pisa: g.inicio < o.fin && o.inicio < g.fin }); });
+    fechasOrd(g).forEach(f => { if (fechasOrd(o).includes(f)) out.push({ fecha: f, g: o, pisa: g.inicio < o.fin && o.inicio < g.fin }); });
   });
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.g.inicio.localeCompare(b.g.inicio));
 }
@@ -1704,6 +1703,7 @@ function hojaGrupoEditar(id, pre) {
     e.preventDefault();
     const fechas = [...new Set([...f.querySelectorAll('[name=fecha]')].map(i => i.value).filter(Boolean))].sort();
     if (!fechas.length) { toast('Agregá al menos una fecha.'); return; }
+    if (INTENSIVOS.includes(f.nivel.value) && fechas.length === 1) fechas.push(sumarDias(fechas[0], 7)); // 2.ª clase: misma hora, semana siguiente
     if (!(f.fin.value > f.inicio.value)) { toast('La hora de fin tiene que ser después de la de inicio.'); return; }
     const datos = { id: g.id || nuevoId('g-'), nivel: f.nivel.value, fechas, inicio: f.inicio.value, fin: f.fin.value,
       cupo: Math.max(1, parseInt(f.cupo.value, 10) || 1), link: f.link.value.trim(), nota: f.nota.value.trim() };
