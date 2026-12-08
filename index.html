@@ -105,6 +105,13 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .gcard h3{margin:0;font-size:16px}
 .gcard .meta{color:var(--muted);font-size:13.5px;margin-top:4px}
 .gcard .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.gcard .prog{margin-top:8px;font-size:14px;font-weight:600;color:var(--brown-d)}
+.fchs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.fch{font-size:12.5px;padding:3px 9px;border-radius:999px;background:#fff;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.fch.hecha{opacity:.55}
+.fch.prox{background:var(--brown);border-color:var(--brown);color:#fff;font-weight:600}
+.fch.fiesta{border-color:var(--warn);color:var(--warn)}
+.fch.prox.fiesta{background:var(--warn);color:#fff}
 /* alumnos */
 .search{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-height:46px}
 .al{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)}
@@ -1102,6 +1109,24 @@ function pintarAgenda() {
   $('#btn-pasadas').textContent = verPasadas ? 'Ocultar las pasadas' : 'Ver también las pasadas';
 }
 
+// Fechas en que en Argentina casi nadie viene (Nochebuena, Navidad, fin de año, Año Nuevo)
+const FIESTAS = { '12-24': 'Nochebuena', '12-25': 'Navidad', '12-31': 'víspera de Año Nuevo', '01-01': 'Año Nuevo' };
+const fiestaDe = f => FIESTAS[f.slice(5)] || '';
+// En qué clase va el grupo, y sus fechas marcadas (hechas, la próxima y las que caen en fiestas)
+function progresoGrupo(g) {
+  const fs = fechasOrd(g), h = hoyISO(), hechas = fs.filter(f => f < h).length, prox = fs.find(f => f >= h), n = fs.length;
+  const cuando = f => f === h ? 'hoy' : `el ${diaDe(f)} ${corta(f)}`;
+  let txt;
+  if (clasesNivel(g)) txt = prox ? `Turno abierto · próxima clase ${cuando(prox)}${turnoTxtInicial(g, prox) ? ' · ' + turnoTxtInicial(g, prox) : ''}` : 'Sin próximas fechas cargadas';
+  else if (!prox) txt = n ? `✓ Terminó · última clase el ${corta(fs[n - 1])}` : 'Sin fechas cargadas';
+  else if (!hechas) txt = `Todavía no arrancó · 1.ª clase ${cuando(prox)}`;
+  else txt = `Va por la clase ${hechas} de ${n} · ${prox === h ? 'hoy' : 'próxima'}: clase ${hechas + 1}${prox === h ? '' : ' ' + cuando(prox)}`;
+  const ver = clasesNivel(g) ? fs.filter(f => f >= h).slice(0, 5) : fs;
+  const fiestas = fs.filter(f => f >= h && fiestaDe(f));
+  return `<div class="prog">${txt}</div>
+    <div class="fchs">${ver.map((f, i) => `<span class="fch${f < h ? ' hecha' : ''}${f === prox ? ' prox' : ''}${fiestaDe(f) ? ' fiesta' : ''}">${f < h ? '✓ ' : ''}${clasesNivel(g) ? '' : (fs.indexOf(f) + 1) + '.ª · '}${corta(f)}${fiestaDe(f) ? ' 🎉' : ''}</span>`).join('')}</div>
+    ${fiestas.length ? `<div class="alert soft" style="margin-top:8px">🎉 ${fiestas.map(f => `${corta(f)} es ${fiestaDe(f)}`).join(' · ')}: fijate si conviene pasar esa clase a otro día.</div>` : ''}`;
+}
 function pintarGrupos() {
   $('#grupos-f').innerHTML = filtrosHTML(['Todos', ...NIVELES], fGrupos, 'fg');
   const gs = S.grupos.filter(g => fGrupos === 'Todos' || g.nivel === fGrupos).sort(ordenGrupo);
@@ -1113,6 +1138,7 @@ function pintarGrupos() {
       <div class="row">${chipNivel(g.nivel)}<span class="spacer"></span><b class="${oc >= g.cupo ? 'lleno' : ''}">${oc}/${g.cupo}</b></div>
       <h3 style="margin-top:8px">${esc(cap(fechasTexto(g)))}</h3>
       <div class="meta">${horario(g)}${g.link ? ' · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">grupo de WhatsApp</a>' : ''}</div>
+      ${progresoGrupo(g)}
       <div class="bar"><i style="width:${pct}%"></i></div>
       ${g.nota ? `<div class="alert soft" style="margin-top:10px">⚠️ ${esc(g.nota)}</div>` : ''}
       ${choca.length ? `<div class="alert" style="margin-top:10px">⚠️ Choca el ${choca.map(c => corta(c.fecha)).join(', ')} con ${esc((choca[0].a === g ? choca[0].b : choca[0].a).nivel)}.</div>` : ''}
