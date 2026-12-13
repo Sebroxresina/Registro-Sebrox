@@ -122,8 +122,22 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .empty{color:var(--muted);text-align:center;padding:24px 10px;font-size:14px}
 /* nav */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--brown);border-top:2px solid var(--gold);padding-bottom:env(safe-area-inset-bottom)}
-nav.tabs .tabs-in{max-width:760px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
-nav.tabs button{appearance:none;border:0;border-top:3px solid transparent;background:none;padding:7px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;font-weight:600;color:#D9AE6A;cursor:pointer;min-height:58px}
+nav.tabs .tabs-in{max-width:760px;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
+/* Finanzas: cash flow */
+.cf-row{display:flex;align-items:baseline;gap:8px;padding:5px 0;font-size:14px}
+.cf-row b{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cf-row.sub{padding:2px 0 2px 14px;font-size:13px;color:var(--muted)}
+.cf-row.sub b{font-weight:600;color:var(--ink)}
+.cf-row.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;font-size:15.5px}
+.cf-row.tot b{font-size:19px}
+.cf-in{color:var(--ok)}.cf-out{color:var(--warn)}
+.cf-mes{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
+.cf-mes b{flex:1;text-align:center;font-size:16px}
+.fijo-st{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.fijo-st:last-child{border-bottom:0}
+.fin-t td.n{white-space:nowrap}
+.fijo-st .det{font-size:12.5px;color:var(--muted)}
+nav.tabs button{appearance:none;border:0;border-top:3px solid transparent;background:none;padding:7px 2px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:#D9AE6A;cursor:pointer;min-height:58px}
 nav.tabs button svg{width:22px;height:22px}
 nav.tabs button[aria-selected="true"]{color:#F6CF85;border-top-color:#F6CF85;font-weight:700}
 nav.tabs button[aria-selected="true"] svg{stroke:#F6CF85}
@@ -283,6 +297,18 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <div id="panel-body"></div>
   </section>
 
+  <!-- FINANZAS -->
+  <section id="v-finanzas" class="hidden">
+    <h1>Finanzas</h1>
+    <p class="sub">Los 3 informes de SEBROX cursos: cash flow (la plata que entra y sale), estado de resultados (si ganás o perdés) y balance (lo que tenés y lo que debés).</p>
+    <div class="row">
+      <button type="button" class="btn" data-nuevo-mov="ingreso">+ Registrar cobro</button>
+      <button type="button" class="btn" data-nuevo-mov="gasto">+ Registrar gasto</button>
+    </div>
+    <div class="filters" id="finanzas-f" style="margin-top:12px"></div>
+    <div id="finanzas-body"></div>
+  </section>
+
   <!-- ADMINISTRACIÓN -->
   <section id="v-admin" class="hidden">
     <h1>Administración</h1>
@@ -366,6 +392,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <button type="button" role="tab" data-v="alumnos" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Alumnos</button>
     <button type="button" role="tab" data-v="admin" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Admin</button>
     <button type="button" role="tab" data-v="panel" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Panel</button>
+    <button type="button" role="tab" data-v="finanzas" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.3"/></svg>Finanzas</button>
   </div>
 </nav>
 
@@ -483,6 +510,8 @@ function normalizarConfig() {
   if (!S.config.viaGorra || typeof S.config.viaGorra !== 'object' || Array.isArray(S.config.viaGorra)) S.config.viaGorra = {};
   if (!S.config.terminos || typeof S.config.terminos !== 'object' || Array.isArray(S.config.terminos)) S.config.terminos = {};
   if (!S.config.inicios || typeof S.config.inicios !== 'object' || Array.isArray(S.config.inicios)) S.config.inicios = {};
+  // Finanzas: plata con la que se arranca (por medio de pago) para el cash flow
+  if (!S.config.finanzas || typeof S.config.finanzas !== 'object' || Array.isArray(S.config.finanzas)) S.config.finanzas = {};
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -568,11 +597,11 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla guarda precios, materiales, insumos, productos, clases y cambios de fecha.
 // Los pases de grupo viajan adentro de "cambios" (marcados con tipo: 'pase') porque la planilla no conoce otra clave.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra', 'terminos', 'inicios'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra', 'terminos', 'inicios', 'finanzas'];
 // Los gastos fijos y el origen de cada alumno también viajan adentro de "cambios" (tipo: 'extra')
 function configParaEnviar() {
-  const { pases, fijos, origenes, viaGorra, terminos, inicios, ...resto } = S.config;
-  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {}, terminos: terminos || {}, inicios: inicios || {} };
+  const { pases, fijos, origenes, viaGorra, terminos, inicios, finanzas, ...resto } = S.config;
+  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {}, terminos: terminos || {}, inicios: inicios || {}, finanzas: finanzas || {} };
   return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' })), extra] };
 }
 function desempacarConfig(cfg) {
@@ -583,7 +612,7 @@ function desempacarConfig(cfg) {
     const ps = cfg.cambios.filter(c => c && c.tipo === 'pase');
     if (ps.length) cfg.pases = ps.map(({ tipo, ...p }) => p);
     const ex = cfg.cambios.find(c => c && c.tipo === 'extra');
-    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; if (ex.terminos && typeof ex.terminos === 'object') cfg.terminos = ex.terminos; if (ex.inicios && typeof ex.inicios === 'object') cfg.inicios = ex.inicios; }
+    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; if (ex.terminos && typeof ex.terminos === 'object') cfg.terminos = ex.terminos; if (ex.inicios && typeof ex.inicios === 'object') cfg.inicios = ex.inicios; if (ex.finanzas && typeof ex.finanzas === 'object') cfg.finanzas = ex.finanzas; }
     cfg.cambios = cfg.cambios.filter(c => !(c && (c.tipo === 'pase' || c.tipo === 'extra')));
   }
   return cfg;
@@ -1210,15 +1239,15 @@ function pintarAdmin() {
 }
 
 function pintar() {
-  ({ agenda: pintarAgenda, grupos: pintarGrupos, alumnos: pintarAlumnos, panel: pintarPanel, admin: pintarAdmin })[vista]();
+  ({ agenda: pintarAgenda, grupos: pintarGrupos, alumnos: pintarAlumnos, panel: pintarPanel, finanzas: pintarFinanzas, admin: pintarAdmin })[vista]();
   pintarSync();
 }
 
 function irA(v) {
   vista = v;
-  ['agenda', 'grupos', 'alumnos', 'panel', 'admin'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  ['agenda', 'grupos', 'alumnos', 'panel', 'finanzas', 'admin'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   document.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
-  $('#fab').classList.toggle('hidden', v === 'admin' || v === 'panel');
+  $('#fab').classList.toggle('hidden', v === 'admin' || v === 'panel' || v === 'finanzas');
   window.scrollTo(0, 0);
   pintar();
 }
@@ -1824,12 +1853,12 @@ function enPeriodo(fecha) {
   return true;
 }
 
-function pintarCandado() {
-  $('#panel-f').innerHTML = '';
-  document.querySelectorAll('#v-panel [data-nuevo-mov]').forEach(b => b.classList.add('hidden'));
-  $('#panel-body').innerHTML = `<div class="card" style="text-align:center;padding:26px 18px">
+function pintarCandado(sec = 'panel') {
+  $('#' + sec + '-f').innerHTML = '';
+  document.querySelectorAll('#v-' + sec + ' [data-nuevo-mov]').forEach(b => b.classList.add('hidden'));
+  $('#' + sec + '-body').innerHTML = `<div class="card" style="text-align:center;padding:26px 18px">
     <div style="font-size:34px" aria-hidden="true">🔒</div>
-    <h2 style="margin:8px 0 4px">Panel privado</h2>
+    <h2 style="margin:8px 0 4px">${sec === 'finanzas' ? 'Finanzas privadas' : 'Panel privado'}</h2>
     ${conectado() ? `<p class="sub">Entrá con la clave del panel. Es distinta de la clave de la app.</p>
     <form id="f-panel" style="max-width:320px;margin:0 auto;text-align:left">
       <label class="f">Clave del panel<input class="in" id="panel-clave" type="password" autocomplete="current-password" required></label>
@@ -1929,6 +1958,188 @@ function pintarPanel() {
       <div class="m ${m.tipo === 'gasto' ? 'out' : ''}">${m.tipo === 'gasto' ? '−' : '+'}${plata(m.monto)}</div></button>`; }).join('') : '<div class="empty">No hay movimientos en este período.</div>'}</div>`;
 }
 
+/* ---------- Finanzas: cash flow (etapa A). Estado de resultados (etapa B) y balance (etapa C) vienen después ---------- */
+let fFin = 'Cash flow', fMesFin = hoyISO().slice(0, 7);
+const INFORMES = ['Cash flow', 'Estado de resultados', 'Balance'];
+const MEDIO_TXT = { 'Efectivo': 'Efectivo', 'Transferencia': 'Banco (transferencias)', 'Mercado Pago': 'Mercado Pago' };
+const CONCEPTOS_MAT = ['Resina y materiales', 'Bastidores y maderas'];
+const sumarMes = (ym, n) => { const d = dateOf(ym + '-01'); d.setMonth(d.getMonth() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const medioDe = m => MEDIOS.includes(m.medio) ? m.medio : 'Efectivo';
+const signoMov = m => m.tipo === 'ingreso' ? 1 : m.tipo === 'gasto' ? -1 : 0;
+const totalDe = o => Object.values(o).reduce((t, v) => t + v, 0);
+const plataTxt = n => (n < 0 ? '−' : '') + plata(Math.abs(n));
+// La plata cargada es la que había al terminar el día "fecha"; desde el día siguiente se suman cobros y se restan gastos
+const saldoFin = () => { const s = S.config.finanzas && S.config.finanzas.saldo; return s && s.fecha ? s : null; };
+function plataAl(dia) {   // plata por medio al empezar el día "dia" (null si es antes de haber cargado la plata)
+  const s = saldoFin(); if (!s || dia <= s.fecha) return null;
+  const out = {}; MEDIOS.forEach(md => { out[md] = Number((s.montos || {})[md]) || 0; });
+  S.movs.forEach(m => { const f = m.fecha || ''; if (f > s.fecha && f < dia) out[medioDe(m)] += signoMov(m) * (Number(m.monto) || 0); });
+  return out;
+}
+const plataHoy = () => { const s = saldoFin(), h = hoyISO(); return s ? plataAl(sumarDias(s.fecha > h ? s.fecha : h, 1)) : null; };
+
+// Gastos fijos: cuando se pagan se registran como gasto (con la nota "Fijo: …") para que salgan de la caja
+const conceptoDeFijo = f => /alquiler/i.test(f.concepto) ? 'Alquiler' : /publicidad/i.test(f.concepto) ? 'Publicidad' : 'Servicios';
+const notaFijo = f => 'Fijo: ' + f.concepto;
+const fijosConIndice = () => (S.config.fijos || []).map((f, i) => ({ f, i })).filter(x => Number(x.f.monto) > 0);
+function pagosFijo(f, mes) {
+  const c = conceptoDeFijo(f), unico = fijosConIndice().filter(x => conceptoDeFijo(x.f) === c).length === 1;
+  return S.movs.filter(m => m.tipo === 'gasto' && (m.fecha || '').slice(0, 7) === mes
+    && (String(m.nota || '') === notaFijo(f) || (unico && c !== 'Servicios' && m.concepto === c)));
+}
+const pagadoFijo = (f, mes) => pagosFijo(f, mes).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+const faltaFijo = (f, mes) => Math.max(0, (Number(f.monto) || 0) - pagadoFijo(f, mes));
+const matDeMes = mes => S.movs.filter(m => m.tipo === 'gasto' && CONCEPTOS_MAT.includes(m.concepto) && (m.fecha || '').slice(0, 7) === mes).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+
+// Lo que se espera que entre: este mes, lo que deben hoy los alumnos; los meses que vienen, las cuotas de Intermedio y Avanzado de los que ya están anotados
+function entradasEsperadas(mes) {
+  if (mes === hoyISO().slice(0, 7)) return S.alumnos.filter(a => a.estado !== 'Baja').reduce((t, a) => t + saldoDe(a), 0);
+  return S.alumnos.filter(a => OCUPAN.includes(a.estado)).reduce((t, a) => {
+    const g = grupoPorId(a.grupoId);
+    if (!g || !MENSUALES.includes(g.nivel) || clasesNivel(g)) return t;
+    return fechasAlumno(a).some(f => f.slice(0, 7) === mes) ? t + (Number((S.config.precios[g.nivel] || {}).cuota) || 0) : t;
+  }, 0);
+}
+function proyeccion() {
+  const base = plataHoy(); if (!base) return null;
+  const hoyMes = hoyISO().slice(0, 7), mat = matDeMes(sumarMes(hoyMes, -1));
+  let corre = totalDe(base);
+  return [0, 1, 2].map(i => {
+    const mes = sumarMes(hoyMes, i), entra = entradasEsperadas(mes);
+    const fijos = i === 0 ? fijosConIndice().reduce((t, x) => t + faltaFijo(x.f, mes), 0) : totalFijos();
+    const materiales = i === 0 ? Math.max(0, mat - matDeMes(mes)) : mat;
+    corre += entra - fijos - materiales;
+    return { mes, i, entra, sale: fijos + materiales, fin: corre };
+  });
+}
+
+function pintarFinanzas() {
+  if (conectado() && rol !== 'dueño') return pintarCandado('finanzas');
+  document.querySelectorAll('#v-finanzas [data-nuevo-mov]').forEach(b => b.classList.remove('hidden'));
+  $('#finanzas-f').innerHTML = filtrosHTML(INFORMES, fFin, 'finf') + (conectado() ? '<button type="button" data-cerrar-panel style="margin-left:auto">🔒 Cerrar</button>' : '');
+  $('#finanzas-body').innerHTML = fFin === 'Cash flow' ? cashFlowHTML() : proximamenteHTML(fFin);
+}
+
+function cashFlowHTML() {
+  const s = saldoFin(), h = hoyISO(), hoyMes = h.slice(0, 7), mes = fMesFin, ini = mes + '-01', sig = sumarMes(mes, 1) + '-01';
+  const esHoy = mes === hoyMes, futuro = mes > hoyMes;
+  const desde = s && s.fecha >= ini && s.fecha < sig ? sumarDias(s.fecha, 1) : ini;
+  const hasta = esHoy ? sumarDias(h, 1) : sig;   // este mes: hasta hoy
+  const pIni = plataAl(desde), pFin = pIni && plataAl(hasta > desde ? hasta : desde);
+  const movs = S.movs.filter(m => (m.fecha || '') >= desde && (m.fecha || '') < hasta);
+  const agrupar = tipo => { const o = {}; movs.filter(m => m.tipo === tipo).forEach(m => { const c = m.concepto || 'Otro'; o[c] = (o[c] || 0) + (Number(m.monto) || 0); }); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const ent = agrupar('ingreso'), sal = agrupar('gasto');
+  const tEnt = ent.reduce((t, x) => t + x[1], 0), tSal = sal.reduce((t, x) => t + x[1], 0);
+  const porMedio = (tipo, md) => movs.filter(m => m.tipo === tipo && medioDe(m) === md).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const fila = (t, v, cls = '') => `<div class="cf-row ${cls}"><span>${t}</span><b>${v}</b></div>`;
+  const finTxt = esHoy ? 'Plata hoy' : futuro ? 'Plata al terminar el mes (con lo registrado)' : 'Plata al terminar el mes';
+
+  const paso1 = s ? '' : `<div class="alert soft"><b>Paso 1: ¿con cuánta plata de cursos arrancás?</b><br>Contá lo que tenés en efectivo, en el banco y en Mercado Pago. Desde ahí la app va sumando cada cobro y restando cada gasto que registres, y te dice cuánta plata tenés en cada momento.
+    <div class="row" style="margin-top:8px"><button type="button" class="btn sm primary" data-saldo-fin>Cargar la plata de hoy</button></div></div>`;
+
+  const nav = `<div class="cf-mes"><button type="button" class="btn sm" data-fin-mes="-1" aria-label="Mes anterior">‹</button><b>${cap(nombreMes(mes))}</b>
+    <button type="button" class="btn sm" data-fin-mes="1" aria-label="Mes siguiente" ${mes >= sumarMes(hoyMes, 2) ? 'disabled' : ''}>›</button></div>`;
+
+  const flujo = `<h2>Cash flow · ${nombreMes(mes)}</h2><div class="card">
+    ${pIni ? fila(desde === ini ? 'Plata al empezar el mes' : `Plata al empezar el ${corta(desde)}`, plataTxt(totalDe(pIni))) : ''}
+    ${fila('<span class="cf-in">+ Entró</span>', plata(tEnt))}
+    ${ent.map(([c, v]) => fila(esc(c), plata(v), 'sub')).join('')}
+    ${fila('<span class="cf-out">− Salió</span>', plata(tSal))}
+    ${sal.map(([c, v]) => fila(esc(c), plata(v), 'sub')).join('')}
+    ${pIni ? fila(finTxt, `<span style="color:${totalDe(pFin) < 0 ? 'var(--warn)' : 'inherit'}">${plataTxt(totalDe(pFin))}</span>`, 'tot')
+      : fila('Entró menos salió', plataTxt(tEnt - tSal), 'tot')}
+    ${!s ? '<p class="hint">Cuando cargues la plata de hoy (paso 1), acá vas a ver con cuánto arrancás y con cuánto terminás cada mes.</p>'
+      : !pIni ? `<p class="hint">Este mes es anterior al ${corta(s.fecha)}, el día que cargaste la plata: se ven las entradas y salidas, pero no el saldo.</p>`
+      : desde !== ini ? `<p class="hint">Se cuenta desde el ${corta(desde)}, el día después de que cargaste la plata.</p>` : ''}
+    ${!ent.length && !sal.length ? '<p class="hint">Todavía no hay cobros ni gastos registrados en este período.</p>' : ''}
+  </div>`;
+
+  const medios = pIni ? `<h2>Dónde está la plata</h2><div class="card">
+    <table class="tabla fin-t"><thead><tr><th>Medio</th><th class="n">Al empezar</th><th class="n">${esHoy ? 'Hoy' : 'Al final'}</th></tr></thead><tbody>
+    ${MEDIOS.map(md => { const e = porMedio('ingreso', md), g = porMedio('gasto', md);
+      return `<tr><td>${MEDIO_TXT[md] || md}${e || g ? `<br><small style="color:var(--muted)">${e ? `<span class="cf-in">+${plata(e)}</span> ` : ''}${g ? `<span class="cf-out">−${plata(g)}</span>` : ''}</small>` : ''}</td><td class="n">${plataTxt(pIni[md])}</td><td class="n"><b style="color:${pFin[md] < 0 ? 'var(--warn)' : 'inherit'}">${plataTxt(pFin[md])}</b></td></tr>`; }).join('')}
+    </tbody></table>
+    <p class="hint">Si la plata que tenés de verdad no coincide con la de la app, falta registrar algún cobro o gasto. Si no lo encontrás, corregí la plata y la app sigue desde ahí.</p>
+    <button type="button" class="btn sm" data-saldo-fin>Corregir la plata</button></div>` : '';
+
+  const fx = fijosConIndice();
+  const fijos = `<h2>Gastos fijos · ${nombreMes(mes)}</h2><div class="card">
+    ${fx.length ? fx.map(({ f, i }) => { const pag = pagadoFijo(f, mes), falta = faltaFijo(f, mes);
+      return `<div class="fijo-st"><div style="flex:1"><div>${esc(f.concepto)}</div><div class="det">${falta ? (pag ? `Pagaste ${plata(pag)} de ${plata(f.monto)}` : `${plata(f.monto)} · sin pagar`) : `✓ Pagado · ${plata(pag)}`}</div></div>
+        ${falta ? `<button type="button" class="btn sm" data-pagar-fijo="${i}|${mes}">Pagué</button>` : ''}</div>`; }).join('') : '<div class="empty">No hay gastos fijos cargados.</div>'}
+    <p class="hint">Cada vez que pagues uno, tocá "Pagué": queda registrado como gasto y se descuenta de la plata. En el Panel no se cuenta dos veces.</p>
+    <button type="button" class="btn sm ghost" data-fijos>Editar gastos fijos</button></div>`;
+
+  const pr = proyeccion(), alq = Number(((S.config.fijos || []).find(f => /alquiler/i.test(f.concepto)) || {}).monto) || 0;
+  const negativo = pr && pr.find(x => x.fin < 0), justo = pr && !negativo && alq && pr.find(x => x.fin < alq);
+  const proy = `<h2>Proyección · próximos meses</h2><div class="card">
+    ${pr ? `<div style="overflow-x:auto"><table class="tabla fin-t"><thead><tr><th>Mes</th><th class="n">Entra</th><th class="n">Sale</th><th class="n">Plata al final</th></tr></thead><tbody>
+      ${pr.map(x => `<tr><td>${x.i === 0 ? 'Resto de ' + nombreMes(x.mes) : cap(nombreMes(x.mes))}</td><td class="n">${plata(x.entra)}</td><td class="n">${plata(x.sale)}</td><td class="n"><b style="color:${x.fin < 0 ? 'var(--warn)' : 'inherit'}">${plataTxt(x.fin)}</b></td></tr>`).join('')}
+      </tbody></table></div>
+      ${negativo ? `<div class="alert"><b>Ojo:</b> en ${nombreMes(negativo.mes)} la plata no alcanzaría (quedarías en ${plataTxt(negativo.fin)}). Faltan alumnos nuevos o cobrar lo que te deben.</div>`
+        : justo ? `<div class="alert soft"><b>Ojo:</b> en ${nombreMes(justo.mes)} terminarías con ${plataTxt(justo.fin)}, menos que un alquiler (${plata(alq)}).</div>` : ''}
+      <p class="hint"><b>Entra:</b> este mes, lo que te deben hoy los alumnos; los meses que vienen, las cuotas de Intermedio y Avanzado de los que ya están anotados (no cuenta alumnos nuevos). <b>Sale:</b> gastos fijos sin pagar y materiales, estimados con lo que gastaste en materiales el mes pasado (${plata(matDeMes(sumarMes(hoyMes, -1)))}).</p>`
+      : '<p class="hint" style="margin:0">Cargá la plata de hoy (paso 1) para ver cómo te da la plata en los próximos meses.</p>'}
+  </div>`;
+
+  return paso1 + nav + flujo + medios + fijos + proy;
+}
+
+function proximamenteHTML(inf) {
+  const txt = inf === 'Balance'
+    ? 'Etapa C: lo que tenés (plata, stock de insumos y herramientas) y lo que debés (proveedores y señas de clases que todavía no diste).'
+    : 'Etapa B: ingresos por línea (gorra, Inicial, Intermedio, Avanzado, intensivos y venta de resina), menos materiales y gastos fijos, para saber si ganás o perdés y qué nivel te deja más.';
+  return `<div class="card" style="text-align:center;padding:24px 18px"><div style="font-size:30px" aria-hidden="true">🧱</div>
+    <h2 style="margin:8px 0 4px">${esc(inf)} · próximamente</h2><p class="sub">${txt}</p>
+    <p class="hint">Mientras tanto, lo más importante es registrar cada cobro y cada gasto (sobre todo los materiales): con eso se arman los otros dos informes.</p></div>`;
+}
+
+function hojaSaldoFin() {
+  const s = saldoFin(), d = new Date(), h = hoyISO();
+  const fechaDef = d.getHours() < 6 ? sumarDias(h, -1) : h;   // de madrugada se toma el día anterior
+  const actual = plataHoy();
+  abrirHoja(`${cabecera(s ? 'Corregir la plata' : 'Cargar la plata de hoy')}
+    <p class="sub">Contá la plata de <b>cursos</b> (clases y resina que les vendés a los alumnos) que tenés en cada lugar, con los cobros y gastos de ese día ya hechos.${s ? ' Abajo está lo que calcula la app: cambiá lo que no coincida.' : ''}</p>
+    <form id="f-saldo">
+      ${MEDIOS.map(md => `<label class="f">${MEDIO_TXT[md] || md} ($)<input class="in" name="${esc(md)}" inputmode="numeric" placeholder="0" value="${actual ? Math.round(actual[md]).toLocaleString('es-AR') : ''}"></label>`).join('')}
+      <label class="f">Esta plata es la que tenía al terminar el día<input class="in" type="date" name="fecha" value="${esc(fechaDef)}" max="${esc(h)}"></label>
+      <p class="hint" id="saldo-total"></p>
+      <button type="submit" class="btn primary block">Guardar</button>
+    </form>`);
+  const f = $('#f-saldo');
+  const leer = () => Object.fromEntries(MEDIOS.map(md => [md, (v => (String(v).trim().startsWith('-') ? -1 : 1) * (parseInt(String(v).replace(/\D/g, ''), 10) || 0))(f.querySelector(`[name="${md}"]`).value)]));
+  const total = () => { $('#saldo-total').innerHTML = `Total: <b>${plataTxt(totalDe(leer()))}</b>`; };
+  f.addEventListener('input', total); total();
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    S.config.finanzas.saldo = { fecha: f.fecha.value || fechaDef, montos: leer(), act: new Date().toISOString() };
+    guardarConfig(); cerrarHoja(); pintar(); toast(s ? 'Plata corregida.' : 'Listo: la app ya sabe con cuánta plata arrancás.');
+  });
+}
+
+function hojaPagarFijo(i, mes) {
+  const f = (S.config.fijos || [])[i]; if (!f) return;
+  const h = hoyISO(), hoyMes = h.slice(0, 7);
+  const fecha = mes === hoyMes ? h : mes < hoyMes ? sumarDias(sumarMes(mes, 1) + '-01', -1) : mes + '-01';
+  abrirHoja(`${cabecera('Pagué: ' + esc(f.concepto))}
+    <form id="f-pfijo">
+      <div class="grid2">
+        <label class="f">Monto ($)<input class="in" name="monto" inputmode="numeric" value="${(faltaFijo(f, mes) || Number(f.monto) || 0).toLocaleString('es-AR')}" required></label>
+        <label class="f">Fecha<input class="in" type="date" name="fecha" value="${esc(fecha)}"></label>
+      </div>
+      <label class="f">¿Con qué pagaste?<select class="in" name="medio">${MEDIOS.map(md => `<option value="${esc(md)}" ${md === 'Transferencia' ? 'selected' : ''}>${MEDIO_TXT[md] || md}</option>`).join('')}</select></label>
+      <button type="submit" class="btn primary block">Registrar el pago</button>
+    </form>`);
+  const fm = $('#f-pfijo');
+  fm.addEventListener('submit', e => {
+    e.preventDefault();
+    const monto = parseInt(fm.monto.value.replace(/\D/g, ''), 10) || 0;
+    if (!monto) { toast('Poné el monto.'); return; }
+    guardarMov({ id: nuevoId('m-'), fecha: fm.fecha.value || fecha, tipo: 'gasto', concepto: conceptoDeFijo(f), monto, medio: fm.medio.value, nota: notaFijo(f), alumnoId: '', grupoId: '' });
+    cerrarHoja(); pintar(); toast(`Pago de ${f.concepto} registrado: ${plata(monto)}.`);
+  });
+}
+
 /* ---------- Gastos fijos, punto de equilibrio y de dónde vienen los alumnos ---------- */
 const ES_PUBLICIDAD = o => o === ORIGENES[0];
 // ¿Vino de la clase a la gorra? Se detecta solo (mismo WhatsApp o nombre en un grupo de la gorra) o se marca a mano
@@ -1981,7 +2192,7 @@ function finanzasHTML(movs) {
         ? `<div class="alert ok-alert" style="margin-top:8px"><b>✓ Gastos cubiertos.</b> Te quedan <b>${plata(resultado)}</b> de ganancia${esteMes ? ' hasta hoy' : ''}.</div>`
         : `<div class="alert soft" style="margin-top:8px"><b>Faltan ${plata(faltan)}</b> para cubrir los gastos${esteMes ? ' de este mes' : ''}${cuotaInt ? ` · equivale a unas <b>${Math.ceil(faltan / cuotaInt)} cuota${Math.ceil(faltan / cuotaInt) === 1 ? '' : 's'} de Intermedio</b>` : ''}.${esteMes && deben ? `<br>Te deben <b>${plata(deben)}</b>: si lo cobrás, ${deben >= faltan ? `cubrís los gastos y te quedan ${plata(deben - faltan)}` : `te faltarían ${plata(faltan - deben)}`}.` : ''}</div>`}
       <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-fijos>Editar gastos fijos</button></div>
-      <p class="hint">Alquiler, publicidad y servicios se toman de la lista de gastos fijos: no hace falta registrarlos también como gasto. Los materiales sí, registralos como gasto para que se descuenten.</p>
+      <p class="hint">Alquiler, publicidad y servicios se toman de la lista de gastos fijos: si los marcás como pagados en Finanzas, acá no se cuentan dos veces. Los materiales sí, registralos como gasto para que se descuenten.</p>
     </div>
     ${origenHTML(mes)}`;
 }
@@ -2123,6 +2334,10 @@ document.addEventListener('click', e => {
   if (d.soloTermino) { const a = S.alumnos.find(x => x.id === d.soloTermino); if (!a) return;
     marcarTermino(a, { nivel: $('#term-nivel').value }); cerrarHoja(); pintar(); return toast(`${a.nombre.split(' ')[0]} quedó como "Terminó nivel".`); }
   if ('extenderOk' in d) return aplicarExtender();
+  if (d.finf) { fFin = d.finf; return pintar(); }
+  if (d.finMes) { fMesFin = sumarMes(fMesFin, Number(d.finMes)); return pintar(); }
+  if ('saldoFin' in d) return hojaSaldoFin();
+  if (d.pagarFijo) { const [i, mes] = d.pagarFijo.split('|'); return hojaPagarFijo(Number(i), mes); }
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
   if (d.fg) { fGrupos = d.fg; return pintar(); }
