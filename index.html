@@ -420,7 +420,9 @@ const OCUPAN = ['Reservó', 'Seña pagada', 'Cuota pagada'];
 const CLASES_NIVEL = { 'Inicial': 2 };   // estos estados ocupan lugar en el grupo
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const CONCEPTOS_IN = ['Seña', 'Inscripción', 'Cuota', 'Aporte clase a la gorra', 'Curso intensivo', 'Venta de insumos', 'Otro ingreso'];
-const CONCEPTOS_OUT = ['Resina y materiales', 'Bastidores y maderas', 'Alquiler', 'Publicidad', 'Servicios', 'Otro gasto'];
+const CONCEPTOS_OUT = ['Resina y materiales', 'Bastidores y maderas', 'Alquiler', 'Publicidad', 'Servicios', 'Retiro para mí', 'Otro gasto'];
+// La plata que el dueño saca para él: sale de la caja, pero no es un gasto del negocio
+const ES_RETIRO = c => c === 'Retiro para mí';
 const MEDIOS = ['Efectivo', 'Transferencia', 'Mercado Pago'];
 const PRECIOS_ORIG = {
   'Clase a la gorra': { insc: 2000, cuota: 15000 },
@@ -1894,7 +1896,8 @@ function pintarPanel() {
   $('#panel-f').innerHTML = filtrosHTML(['Este mes', 'Mes pasado', 'Todo'], fPeriodo, 'fp') + (conectado() ? '<button type="button" data-cerrar-panel style="margin-left:auto">🔒 Cerrar panel</button>' : '');
   const movs = S.movs.filter(m => enPeriodo(m.fecha || ''));
   const cobrado = movs.filter(m => m.tipo === 'ingreso').reduce((t, m) => t + Number(m.monto || 0), 0);
-  const gastos = movs.filter(m => m.tipo === 'gasto').reduce((t, m) => t + Number(m.monto || 0), 0);
+  const gastos = movs.filter(m => m.tipo === 'gasto' && !ES_RETIRO(m.concepto)).reduce((t, m) => t + Number(m.monto || 0), 0);
+  const retiros = movs.filter(m => m.tipo === 'gasto' && ES_RETIRO(m.concepto)).reduce((t, m) => t + Number(m.monto || 0), 0);
   const activos = S.grupos.filter(grupoActivo);
   const conLugar = S.alumnos.filter(a => OCUPAN.includes(a.estado) && activos.some(g => g.id === a.grupoId));
   const porCobrar = conLugar.reduce((t, a) => t + saldoDe(a), 0);
@@ -1925,8 +1928,9 @@ function pintarPanel() {
     ${sinAlumno.length ? `<div class="alert soft"><b>⚠️ ${sinAlumno.length === 1 ? 'Hay 1 cobro' : `Hay ${sinAlumno.length} cobros`} sin alumno.</b> Tocá cada uno y elegí de quién es, así el saldo de ese alumno queda bien:<div class="row" style="margin-top:8px">${sinAlumno.map(m => `<button type="button" class="btn sm" data-edit-mov="${m.id}">${corta(m.fecha)} · ${esc(m.concepto)} · ${plata(m.monto)}</button>`).join('')}</div></div>` : ''}
     <div class="kpis">
       <div class="kpi dest"><small>Cobrado · ${periodo}</small><b>${plata(cobrado)}</b><span>${(n => n + (n === 1 ? ' cobro' : ' cobros'))(movs.filter(m => m.tipo === 'ingreso').length)}</span></div>
-      <div class="kpi"><small>Gastos · ${periodo}</small><b>${plata(gastos)}</b><span>${(n => n + (n === 1 ? ' gasto' : ' gastos'))(movs.filter(m => m.tipo === 'gasto').length)}</span></div>
+      <div class="kpi"><small>Gastos · ${periodo}</small><b>${plata(gastos)}</b><span>${(n => n + (n === 1 ? ' gasto' : ' gastos'))(movs.filter(m => m.tipo === 'gasto' && !ES_RETIRO(m.concepto)).length)}</span></div>
       <div class="kpi"><small>Resultado · ${periodo}</small><b style="color:${cobrado - gastos < 0 ? 'var(--warn)' : 'var(--ink)'}">${cobrado - gastos < 0 ? '−' : ''}${plata(Math.abs(cobrado - gastos))}</b><span>cobrado menos gastos</span></div>
+      ${retiros ? `<div class="kpi"><small>Retiros para vos · ${periodo}</small><b>${plata(retiros)}</b><span>no cuentan como gasto del negocio</span></div>` : ''}
       <div class="kpi"><small>Falta cobrar</small><b>${plata(porCobrar)}</b><span>${pendientes.length} alumno${pendientes.length === 1 ? '' : 's'} con saldo</span></div>
       <div class="kpi"><small>Lugares · mensuales e intensivos</small><b>${lugMens.oc} de ${lugMens.cupo}</b><span>${pct(lugMens)}% · ${lugMens.n} grupo${lugMens.n === 1 ? '' : 's'} con clases por delante</span></div>
       <div class="kpi"><small>Lugares · clase a la gorra</small><b>${lugGorra.oc} de ${lugGorra.cupo}</b><span>${pct(lugGorra)}% · ${lugGorra.n} fecha${lugGorra.n === 1 ? '' : 's'} por delante</span></div>
@@ -2233,7 +2237,7 @@ function finanzasHTML(movs) {
   const mes = mesDelFiltro();
   if (!mes) return '<h2>Punto de equilibrio</h2><div class="card"><p class="hint" style="margin:0">Elegí "Este mes" o "Mes pasado" para ver si cubriste los gastos fijos.</p></div>';
   const cobrado = movs.filter(m => m.tipo === 'ingreso').reduce((t, m) => t + (Number(m.monto) || 0), 0);
-  const variables = movs.filter(m => m.tipo === 'gasto' && !CONCEPTOS_FIJOS.includes(m.concepto)).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const variables = movs.filter(m => m.tipo === 'gasto' && !CONCEPTOS_FIJOS.includes(m.concepto) && !ES_RETIRO(m.concepto)).reduce((t, m) => t + (Number(m.monto) || 0), 0);
   const fijos = totalFijos(), necesita = fijos + variables, resultado = cobrado - necesita;
   const pct = necesita ? Math.min(100, Math.round(cobrado / necesita * 100)) : 100;
   const esteMes = mes === hoyISO().slice(0, 7);
