@@ -1989,7 +1989,10 @@ function pagosFijo(f, mes) {
     && (String(m.nota || '') === notaFijo(f) || (unico && c !== 'Servicios' && m.concepto === c)));
 }
 const pagadoFijo = (f, mes) => pagosFijo(f, mes).reduce((t, m) => t + (Number(m.monto) || 0), 0);
-const faltaFijo = (f, mes) => Math.max(0, (Number(f.monto) || 0) - pagadoFijo(f, mes));
+// "Listo por este mes": se cierra un gasto fijo aunque se haya pagado menos (por ejemplo, la publicidad que se paga de a poco)
+const claveListo = (f, mes) => mes + '|' + f.concepto;
+const fijoListo = (f, mes) => !!((S.config.finanzas.listos || {})[claveListo(f, mes)]);
+const faltaFijo = (f, mes) => fijoListo(f, mes) ? 0 : Math.max(0, (Number(f.monto) || 0) - pagadoFijo(f, mes));
 const matDeMes = mes => S.movs.filter(m => m.tipo === 'gasto' && CONCEPTOS_MAT.includes(m.concepto) && (m.fecha || '').slice(0, 7) === mes).reduce((t, m) => t + (Number(m.monto) || 0), 0);
 
 // Lo que se espera que entre: este mes, lo que deben hoy los alumnos; los meses que vienen, las cuotas de Intermedio y Avanzado de los que ya están anotados
@@ -2065,10 +2068,14 @@ function cashFlowHTML() {
 
   const fx = fijosConIndice();
   const fijos = `<h2>Gastos fijos · ${nombreMes(mes)}</h2><div class="card">
-    ${fx.length ? fx.map(({ f, i }) => { const pag = pagadoFijo(f, mes), falta = faltaFijo(f, mes);
-      return `<div class="fijo-st"><div style="flex:1"><div>${esc(f.concepto)}</div><div class="det">${falta ? (pag ? `Pagaste ${plata(pag)} de ${plata(f.monto)}` : `${plata(f.monto)} · sin pagar`) : `✓ Pagado · ${plata(pag)}`}</div></div>
-        ${falta ? `<button type="button" class="btn sm" data-pagar-fijo="${i}|${mes}">Pagué</button>` : ''}</div>`; }).join('') : '<div class="empty">No hay gastos fijos cargados.</div>'}
-    <p class="hint">Cada vez que pagues uno, tocá "Pagué": queda registrado como gasto y se descuenta de la plata. En el Panel no se cuenta dos veces.</p>
+    ${fx.length ? fx.map(({ f, i }) => { const pag = pagadoFijo(f, mes), falta = faltaFijo(f, mes), listo = fijoListo(f, mes), k = `${i}|${mes}`;
+      const det = listo ? `✓ Listo este mes · pagaste ${plata(pag)}` : !falta ? `✓ Pagado · ${plata(pag)}` : pag ? `Pagaste ${plata(pag)} de ${plata(f.monto)}` : `${plata(f.monto)} · sin pagar`;
+      const acts = listo ? `<button type="button" class="btn sm ghost" data-listo-fijo="${k}">Deshacer</button>`
+        : !falta ? '' : pag ? `<button type="button" class="btn sm" data-pagar-fijo="${k}">Sumar pago</button><button type="button" class="btn sm ghost" data-listo-fijo="${k}">Listo por este mes</button>`
+        : `<button type="button" class="btn sm" data-pagar-fijo="${k}">Pagué</button>`;
+      return `<div class="fijo-st"><div style="flex:1"><div>${esc(f.concepto)}</div><div class="det">${det}</div></div>
+        ${acts ? `<div style="display:flex;flex-direction:column;gap:6px;align-items:stretch">${acts}</div>` : ''}</div>`; }).join('') : '<div class="empty">No hay gastos fijos cargados.</div>'}
+    <p class="hint">Cada vez que pagues uno, tocá "Pagué": queda registrado como gasto y se descuenta de la plata. Si lo pagás de a poco (como la publicidad), usá "Sumar pago"; y si ese mes ya no vas a pagar más, tocá "Listo por este mes". En el Panel no se cuenta dos veces.</p>
     <button type="button" class="btn sm ghost" data-fijos>Editar gastos fijos</button></div>`;
 
   const pr = proyeccion(), alq = Number(((S.config.fijos || []).find(f => /alquiler/i.test(f.concepto)) || {}).monto) || 0;
@@ -2172,7 +2179,7 @@ function hojaPagarFijo(i, mes) {
   const f = (S.config.fijos || [])[i]; if (!f) return;
   const h = hoyISO(), hoyMes = h.slice(0, 7);
   const fecha = mes === hoyMes ? h : mes < hoyMes ? sumarDias(sumarMes(mes, 1) + '-01', -1) : mes + '-01';
-  abrirHoja(`${cabecera('Pagué: ' + esc(f.concepto))}
+  abrirHoja(`${cabecera((pagadoFijo(f, mes) ? 'Sumar pago: ' : 'Pagué: ') + esc(f.concepto))}
     <form id="f-pfijo">
       <div class="grid2">
         <label class="f">Monto ($)<input class="in" name="monto" inputmode="numeric" value="${(faltaFijo(f, mes) || Number(f.monto) || 0).toLocaleString('es-AR')}" required></label>
@@ -2389,6 +2396,10 @@ document.addEventListener('click', e => {
   if (d.finMes) { fMesFin = sumarMes(fMesFin, Number(d.finMes)); return pintar(); }
   if ('saldoFin' in d) return hojaSaldoFin();
   if ('pegarMovs' in d) return hojaPegarMovs();
+  if (d.listoFijo) { const [i, mes] = d.listoFijo.split('|'), f = (S.config.fijos || [])[Number(i)]; if (!f) return;
+    const L = S.config.finanzas.listos = S.config.finanzas.listos || {}, k = claveListo(f, mes);
+    if (L[k]) delete L[k]; else L[k] = true;
+    guardarConfig(); pintar(); return toast(L[k] ? `${f.concepto}: listo por ${nombreMes(mes)}.` : `${f.concepto}: vuelve a quedar pendiente.`); }
   if (d.pagarFijo) { const [i, mes] = d.pagarFijo.split('|'); return hojaPagarFijo(Number(i), mes); }
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
