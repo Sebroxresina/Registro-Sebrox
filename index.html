@@ -2025,7 +2025,7 @@ function pintarFinanzas() {
   if (conectado() && rol !== 'dueño') return pintarCandado('finanzas');
   document.querySelectorAll('#v-finanzas [data-nuevo-mov]').forEach(b => b.classList.remove('hidden'));
   $('#finanzas-f').innerHTML = filtrosHTML(INFORMES, fFin, 'finf') + (conectado() ? '<button type="button" data-cerrar-panel style="margin-left:auto">🔒 Cerrar</button>' : '');
-  $('#finanzas-body').innerHTML = fFin === 'Cash flow' ? cashFlowHTML() : proximamenteHTML(fFin);
+  $('#finanzas-body').innerHTML = fFin === 'Cash flow' ? cashFlowHTML() : fFin === 'Estado de resultados' ? resultadosHTML() : proximamenteHTML(fFin);
 }
 
 function cashFlowHTML() {
@@ -2146,6 +2146,106 @@ function hojaPegarMovs() {
     });
   });
 }
+
+/* ---------- Estado de resultados (etapa B) ---------- */
+const ASISTIERON = [...OCUPAN, 'Terminó nivel'];
+const LINEA_INSUMOS = 'Venta de resina e insumos', LINEA_OTROS = 'Otros ingresos', LINEA_SIN = 'Sin nivel identificado';
+// De qué nivel es cada cobro: por su grupo, por el grupo del alumno, por el precio o por otro cobro del mismo alumno
+function nivelesDeCobros(movs) {
+  const out = new Map(), porAlumno = {};
+  const unico = (k, monto) => { const ns = NIVELES.filter(n => Number((S.config.precios[n] || {})[k]) === Number(monto)); return ns.length === 1 ? ns[0] : ''; };
+  movs.forEach(m => {
+    let n = '';
+    if (m.concepto === 'Venta de insumos') n = LINEA_INSUMOS;
+    else if (m.concepto === 'Otro ingreso') n = LINEA_OTROS;
+    else if (m.concepto === 'Aporte clase a la gorra') n = 'Clase a la gorra';
+    else {
+      const g = grupoPorId(m.grupoId), a = S.alumnos.find(x => x.id === m.alumnoId), ga = a && grupoPorId(a.grupoId);
+      n = g ? g.nivel : ga ? ga.nivel : (['Cuota', 'Curso intensivo'].includes(m.concepto) ? unico('cuota', m.monto) : ['Inscripción', 'Seña'].includes(m.concepto) ? unico('insc', m.monto) : '');
+    }
+    out.set(m.id, n); if (n && m.alumnoId && ![LINEA_INSUMOS, LINEA_OTROS].includes(n)) porAlumno[m.alumnoId] = n;
+  });
+  movs.forEach(m => { if (!out.get(m.id)) out.set(m.id, (m.alumnoId && porAlumno[m.alumnoId]) || LINEA_SIN); });
+  return out;
+}
+// Materiales usados en las clases del mes. Si el grupo no tiene producto elegido para esa fecha, se toman los productos del nivel en orden.
+function materialesMes(mes) {
+  const h = hoyISO(), porNivel = {}, faltan = new Set();
+  let supuestas = 0;
+  const costoClase = (p, c) => itemsDeClase(p, c).reduce((t, it) => t + costoItem(it), 0);
+  S.alumnos.filter(a => ASISTIERON.includes(a.estado)).forEach(a => {
+    const g0 = grupoPorId(a.grupoId); if (!g0) return;
+    const cs = cambiosDe(a);
+    fechasBase(a).forEach((fb, i) => {
+      const c = cs.find(x => x.de === fb), f = c ? c.a : fb;
+      if (f.slice(0, 7) !== mes || f > h) return;
+      const g = grupoPorId(c && c.grupoId ? c.grupoId : grupoEn(a, fb)) || g0, pl = planClase(g.id, f);
+      let p = pl.producto && productoDe(g.nivel, pl.producto), clase = Number(pl.clase) || 1;
+      if (!p) {   // sin producto elegido: el alumno va haciendo los productos del nivel en orden
+        const ps = S.config.productos[g.nivel] || []; if (!ps.length) return;
+        let r = i, k = 0; while (r >= ps[k % ps.length].clases) { r -= ps[k % ps.length].clases; k++; if (k > 200) break; }
+        p = ps[k % ps.length]; clase = r + 1; supuestas++;
+      }
+      const costo = costoClase(p, Math.min(p.clases, clase));
+      if (!(p.items || []).length) faltan.add(`${p.nombre} (${g.nivel})`);
+      porNivel[g.nivel] = (porNivel[g.nivel] || 0) + costo;
+    });
+  });
+  return { porNivel, total: Object.values(porNivel).reduce((t, v) => t + v, 0), faltan: [...faltan], supuestas };
+}
+// Costo de la resina que se vende: se detecta "kit 2 kg" en el detalle (las señas no, se cuenta cuando se paga el resto)
+function costoResinaVendida(movs) {
+  const r = insumoPorId('i-resina'), pg = precioUnit(r);
+  return movs.filter(m => m.tipo === 'ingreso' && m.concepto === 'Venta de insumos' && !/seña/i.test(m.nota || ''))
+    .reduce((t, m) => { const k = String(m.nota || '').match(/(\d+(?:[.,]\d+)?)\s*kg/i); return t + (k ? parseFloat(k[1].replace(',', '.')) * 1000 * pg : 0); }, 0);
+}
+function resultadosHTML() {
+  const mes = fMesFin, h = hoyISO(), hoyMes = h.slice(0, 7), esHoy = mes === hoyMes;
+  if (mes > hoyMes) return navMesHTML(mes) + '<div class="card"><p class="hint" style="margin:0">Este mes todavía no empezó.</p></div>';
+  const movs = S.movs.filter(m => (m.fecha || '').slice(0, 7) === mes && (m.fecha || '') <= h);
+  const cobros = movs.filter(m => m.tipo === 'ingreso'), niv = nivelesDeCobros(cobros);
+  const ing = {}; cobros.forEach(m => { const n = niv.get(m.id); ing[n] = (ing[n] || 0) + (Number(m.monto) || 0); });
+  const orden = [...NIVELES, LINEA_INSUMOS, LINEA_OTROS, LINEA_SIN].filter(n => ing[n]);
+  const tIng = Object.values(ing).reduce((t, v) => t + v, 0);
+  const mat = materialesMes(mes), resinaV = costoResinaVendida(movs);
+  const bruta = tIng - mat.total - resinaV;
+  // Gastos fijos: lo que corresponde al mes (si se marcó "Listo", lo que se pagó)
+  const fx = fijosConIndice().map(({ f }) => ({ f, pag: pagadoFijo(f, mes), monto: fijoListo(f, mes) ? pagadoFijo(f, mes) : Math.max(pagadoFijo(f, mes), Number(f.monto) || 0) }));
+  const usados = new Set(fijosConIndice().flatMap(({ f }) => pagosFijo(f, mes).map(m => m.id)));
+  const otros = movs.filter(m => m.tipo === 'gasto' && !usados.has(m.id) && !CONCEPTOS_MAT.includes(m.concepto) && !ES_RETIRO(m.concepto));
+  const tFijos = fx.reduce((t, x) => t + x.monto, 0), tOtros = otros.reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const neta = bruta - tFijos - tOtros;
+  const retiros = movs.filter(m => m.tipo === 'gasto' && ES_RETIRO(m.concepto)).reduce((t, m) => t + (Number(m.monto) || 0), 0);
+  const fila = (t, v, cls = '') => `<div class="cf-row ${cls}"><span>${t}</span><b>${v}</b></div>`;
+  const pct = v => tIng ? ` <small style="color:var(--muted);font-weight:500">(${Math.round(v / tIng * 100)}%)</small>` : '';
+  const primera = S.movs.map(m => m.fecha || '').filter(Boolean).sort()[0] || '';
+  const filasNivel = NIVELES.map(n => ({ n, ing: ing[n] || 0, mat: mat.porNivel[n] || 0 })).filter(x => x.ing || x.mat);
+
+  return navMesHTML(mes) + `<h2>Estado de resultados · ${nombreMes(mes)}${esHoy ? ' (hasta hoy)' : ''}</h2><div class="card">
+    ${fila('<span class="cf-in">Ingresos</span>', plata(tIng))}
+    ${orden.map(n => fila(esc(n), plata(ing[n]), 'sub')).join('')}
+    ${fila('<span class="cf-out">− Materiales usados en las clases</span>', plata(mat.total))}
+    ${Object.entries(mat.porNivel).filter(([, v]) => v).map(([n, v]) => fila(esc(n), plata(v), 'sub')).join('')}
+    ${resinaV ? fila('<span class="cf-out">− Costo de la resina vendida</span>', plata(resinaV)) : ''}
+    ${fila('Ganancia bruta', plataTxt(bruta) + pct(bruta), 'tot')}
+    ${fila('<span class="cf-out">− Gastos fijos</span>', plata(tFijos))}
+    ${fx.map(x => fila(esc(x.f.concepto) + (x.pag < x.monto ? ' <small>(falta pagar)</small>' : ''), plata(x.monto), 'sub')).join('')}
+    ${tOtros ? fila('<span class="cf-out">− Otros gastos</span>', plata(tOtros)) : ''}
+    ${fila(neta < 0 ? 'Pérdida' : 'Ganancia neta', `<span style="color:${neta < 0 ? 'var(--warn)' : 'inherit'}">${plataTxt(neta)}</span>` + pct(neta), 'tot')}
+    ${retiros ? fila('Te llevaste (retiros)', plata(retiros), 'sub') + fila('Quedó en SEBROX', plataTxt(neta - retiros), 'sub') : ''}
+  </div>
+  ${filasNivel.length ? `<h2>Qué deja cada nivel</h2><div class="card"><table class="tabla fin-t"><thead><tr><th>Nivel</th><th class="n">Cobrado</th><th class="n">Materiales</th><th class="n">Queda</th></tr></thead><tbody>
+    ${filasNivel.map(x => `<tr><td>${chipNivel(x.n)}</td><td class="n">${plata(x.ing)}</td><td class="n">${plata(x.mat)}</td><td class="n"><b>${plataTxt(x.ing - x.mat)}</b></td></tr>`).join('')}
+    </tbody></table><p class="hint">Sin contar gastos fijos, que se reparten entre todos.</p></div>` : ''}
+  <div class="card">
+    ${mat.faltan.length ? `<p class="hint" style="margin-top:0;color:var(--warn)">⚠️ Sin materiales cargados: ${mat.faltan.map(esc).join(', ')}. Mientras tanto cuentan $0 (Admin → Productos y materiales).</p>` : ''}
+    ${mat.supuestas ? `<p class="hint" style="margin-top:0">Hay clases sin producto elegido en el grupo: se calcularon suponiendo que cada alumno hace los productos del nivel en orden. Para que sea exacto, elegí el producto en cada grupo.</p>` : ''}
+    ${primera && primera.slice(0, 7) === mes && primera > mes + '-01' ? `<p class="hint" style="margin-top:0">La app tiene datos desde el ${corta(primera)}: lo anterior de este mes no está.</p>` : ''}
+    <p class="hint" style="margin:0"><b>Cómo se calcula:</b> ingresos = lo que cobraste en el mes. Las compras de materiales van al stock; acá se resta lo que se usó en las clases dadas. Los gastos fijos son los del mes, aunque falte pagarlos. Lo que sacás para vos no es un gasto del negocio: se muestra aparte.</p>
+  </div>`;
+}
+const navMesHTML = mes => `<div class="cf-mes"><button type="button" class="btn sm" data-fin-mes="-1" aria-label="Mes anterior">‹</button><b>${cap(nombreMes(mes))}</b>
+    <button type="button" class="btn sm" data-fin-mes="1" aria-label="Mes siguiente" ${mes >= sumarMes(hoyISO().slice(0, 7), 2) ? 'disabled' : ''}>›</button></div>`;
 
 function proximamenteHTML(inf) {
   const txt = inf === 'Balance'
