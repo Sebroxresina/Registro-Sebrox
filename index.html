@@ -304,6 +304,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <div class="row">
       <button type="button" class="btn" data-nuevo-mov="ingreso">+ Registrar cobro</button>
       <button type="button" class="btn" data-nuevo-mov="gasto">+ Registrar gasto</button>
+      <button type="button" class="btn" data-nuevo-mov="pegar" data-pegar-movs>📋 Pegar varios</button>
     </div>
     <div class="filters" id="finanzas-f" style="margin-top:12px"></div>
     <div id="finanzas-body"></div>
@@ -2085,6 +2086,56 @@ function cashFlowHTML() {
   return paso1 + nav + flujo + medios + fijos + proy;
 }
 
+// Cargar varios movimientos de una vez: se pega un bloque de texto (una línea por movimiento) que arma Claude
+// Formato: fecha | cobro o gasto | concepto | monto | medio | detalle
+function leerLineaMov(linea) {
+  const p = linea.split('|').map(x => x.trim());
+  if (p.length < 4) return { error: 'faltan datos (fecha | cobro o gasto | concepto | monto | medio | detalle)' };
+  const [fx, tx, cx, mx, mdx = '', ...rest] = p;
+  let fecha = '';
+  const iso = fx.match(/^(\d{4})-(\d{2})-(\d{2})$/), dm = fx.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (iso) fecha = fx;
+  else if (dm) {
+    let y = dm[3] ? (dm[3].length === 2 ? '20' + dm[3] : dm[3]) : hoyISO().slice(0, 4);
+    fecha = `${y}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`;
+    if (!dm[3] && fecha > sumarDias(hoyISO(), 60)) fecha = `${+y - 1}${fecha.slice(4)}`;
+  }
+  if (!fecha || isNaN(dateOf(fecha))) return { error: `no entiendo la fecha "${fx}"` };
+  const t = norm(tx), tipo = /cobro|ingreso|entr|venta/.test(t) ? 'ingreso' : /gasto|pago|sal|compra/.test(t) ? 'gasto' : '';
+  if (!tipo) return { error: `"${tx}" tiene que ser cobro o gasto` };
+  const lista = tipo === 'ingreso' ? CONCEPTOS_IN : CONCEPTOS_OUT;
+  const concepto = lista.find(c => norm(c) === norm(cx)) || lista.find(c => norm(c).startsWith(norm(cx)) && norm(cx)) || lista[lista.length - 1];
+  const monto = parseInt(mx.replace(/\D/g, ''), 10) || 0;
+  if (!monto) return { error: `no entiendo el monto "${mx}"` };
+  const md = norm(mdx), medio = /transf|banco|cbu|alias/.test(md) ? 'Transferencia' : /mp|mercado/.test(md) ? 'Mercado Pago' : 'Efectivo';
+  return { mov: { id: nuevoId('m-'), fecha, tipo, concepto, monto, medio, nota: rest.join(' | '), alumnoId: '', grupoId: '' } };
+}
+const movRepetido = m => S.movs.some(x => x.fecha === m.fecha && x.tipo === m.tipo && Number(x.monto) === m.monto && String(x.nota || '') === m.nota);
+function hojaPegarMovs() {
+  abrirHoja(`${cabecera('Cargar varios movimientos')}
+    <p class="sub">Pegá acá el bloque que te pasó Claude (una línea por cobro o gasto). Antes de guardar te muestro cómo quedó cada uno.</p>
+    <textarea class="in" id="pegar-tx" rows="7" placeholder="02/12 | gasto | Resina y materiales | 18000 | efectivo | Vinilos x6" style="font-family:ui-monospace,monospace;font-size:13px"></textarea>
+    <button type="button" class="btn block" id="pegar-ver" style="margin-top:8px">Revisar</button>
+    <div id="pegar-res"></div>`);
+  let listos = [];
+  $('#pegar-ver').addEventListener('click', () => {
+    const lineas = $('#pegar-tx').value.split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+    const res = lineas.map(l => ({ l, ...leerLineaMov(l) }));
+    res.forEach(r => { if (r.mov) { r.rep = movRepetido(r.mov); r.fut = r.mov.fecha > hoyISO(); } });
+    listos = res.filter(r => r.mov && !r.rep).map(r => r.mov);
+    $('#pegar-res').innerHTML = !lineas.length ? '<p class="hint">No hay nada pegado.</p>' : `<div class="card" style="padding:4px 14px;margin-top:10px">${res.map(r => r.error
+      ? `<div class="fijo-st"><div style="flex:1"><div style="color:var(--warn)">✕ ${esc(r.l)}</div><div class="det">${esc(r.error)}</div></div></div>`
+      : `<div class="fijo-st"><div style="flex:1"><div>${r.rep ? '↺' : '✓'} ${esc(r.mov.concepto)} · <b class="${r.mov.tipo === 'gasto' ? 'cf-out' : 'cf-in'}">${r.mov.tipo === 'gasto' ? '−' : '+'}${plata(r.mov.monto)}</b></div>
+        <div class="det">${corta(r.mov.fecha)} · ${MEDIO_TXT[r.mov.medio] || r.mov.medio}${r.mov.nota ? ' · ' + esc(r.mov.nota) : ''}${r.rep ? ' · <b>ya estaba cargado, no se repite</b>' : ''}${r.fut ? ' · <span style="color:var(--warn)">fecha futura</span>' : ''}</div></div></div>`).join('')}</div>
+      ${listos.length ? `<button type="button" class="btn primary block" id="pegar-ok" style="margin-top:10px">Registrar ${listos.length} movimiento${listos.length === 1 ? '' : 's'}</button>` : '<p class="hint">No hay movimientos nuevos para registrar.</p>'}`;
+    const ok = $('#pegar-ok');
+    if (ok) ok.addEventListener('click', () => {
+      listos.forEach(guardarMov); cerrarHoja(); pintar();
+      toast(`${listos.length} movimiento${listos.length === 1 ? '' : 's'} registrado${listos.length === 1 ? '' : 's'}.`);
+    });
+  });
+}
+
 function proximamenteHTML(inf) {
   const txt = inf === 'Balance'
     ? 'Etapa C: lo que tenés (plata, stock de insumos y herramientas) y lo que debés (proveedores y señas de clases que todavía no diste).'
@@ -2337,6 +2388,7 @@ document.addEventListener('click', e => {
   if (d.finf) { fFin = d.finf; return pintar(); }
   if (d.finMes) { fMesFin = sumarMes(fMesFin, Number(d.finMes)); return pintar(); }
   if ('saldoFin' in d) return hojaSaldoFin();
+  if ('pegarMovs' in d) return hojaPegarMovs();
   if (d.pagarFijo) { const [i, mes] = d.pagarFijo.split('|'); return hojaPagarFijo(Number(i), mes); }
   if (d.v) return irA(d.v);
   if (d.fn) { fNivel = d.fn; return pintar(); }
