@@ -292,6 +292,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <p class="sub">La plata y los lugares de un vistazo: cobros, gastos, lo que falta cobrar y cuánto se llenan los grupos.</p>
     <div class="row">
       <button type="button" class="btn" data-nuevo-mov="gasto">+ Registrar gasto</button>
+      <button type="button" class="btn" data-nuevo-mov="resina" data-vender-resina>🧴 Vender resina</button>
     </div>
     <div class="filters" id="panel-f" style="margin-top:12px"></div>
     <div id="panel-body"></div>
@@ -304,6 +305,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
     <div class="row">
       <button type="button" class="btn" data-nuevo-mov="ingreso">+ Registrar cobro</button>
       <button type="button" class="btn" data-nuevo-mov="gasto">+ Registrar gasto</button>
+      <button type="button" class="btn" data-nuevo-mov="resina" data-vender-resina>🧴 Vender resina</button>
       <button type="button" class="btn" data-nuevo-mov="pegar" data-pegar-movs>📋 Pegar varios</button>
     </div>
     <div class="filters" id="finanzas-f" style="margin-top:12px"></div>
@@ -2094,7 +2096,7 @@ function cashFlowHTML() {
       : '<p class="hint" style="margin:0">Cargá la plata de hoy (paso 1) para ver cómo te da la plata en los próximos meses.</p>'}
   </div>`;
 
-  return paso1 + nav + flujo + medios + fijos + proy;
+  return paso1 + nav + flujo + medios + resinaHTML() + fijos + proy;
 }
 
 // Cargar varios movimientos de una vez: se pega un bloque de texto (una línea por movimiento) que arma Claude
@@ -2168,36 +2170,171 @@ function nivelesDeCobros(movs) {
   movs.forEach(m => { if (!out.get(m.id)) out.set(m.id, (m.alumnoId && porAlumno[m.alumnoId]) || LINEA_SIN); });
   return out;
 }
-// Materiales usados en las clases del mes. Si el grupo no tiene producto elegido para esa fecha, se toman los productos del nivel en orden.
-function materialesMes(mes) {
-  const h = hoyISO(), porNivel = {}, faltan = new Set();
-  let supuestas = 0;
-  const costoClase = (p, c) => itemsDeClase(p, c).reduce((t, it) => t + costoItem(it), 0);
+// Clases dadas entre dos fechas (incluidas), con el producto y la clase de cada alumno.
+// Si el grupo no tiene producto elegido para esa fecha, el alumno va haciendo los productos del nivel en orden.
+function clasesDadas(desde, hasta) {
+  const h = hoyISO(), tope = hasta < h ? hasta : h, out = [];
   S.alumnos.filter(a => ASISTIERON.includes(a.estado)).forEach(a => {
     const g0 = grupoPorId(a.grupoId); if (!g0) return;
     const cs = cambiosDe(a);
     fechasBase(a).forEach((fb, i) => {
       const c = cs.find(x => x.de === fb), f = c ? c.a : fb;
-      if (f.slice(0, 7) !== mes || f > h) return;
+      if (f < desde || f > tope) return;
       const g = grupoPorId(c && c.grupoId ? c.grupoId : grupoEn(a, fb)) || g0, pl = planClase(g.id, f);
-      let p = pl.producto && productoDe(g.nivel, pl.producto), clase = Number(pl.clase) || 1;
-      if (!p) {   // sin producto elegido: el alumno va haciendo los productos del nivel en orden
+      let p = pl.producto && productoDe(g.nivel, pl.producto), clase = Number(pl.clase) || 1, supuesta = false;
+      if (!p) {
         const ps = S.config.productos[g.nivel] || []; if (!ps.length) return;
         let r = i, k = 0; while (r >= ps[k % ps.length].clases) { r -= ps[k % ps.length].clases; k++; if (k > 200) break; }
-        p = ps[k % ps.length]; clase = r + 1; supuestas++;
+        p = ps[k % ps.length]; clase = r + 1; supuesta = true;
       }
-      const costo = costoClase(p, Math.min(p.clases, clase));
-      if (!(p.items || []).length) faltan.add(`${p.nombre} (${g.nivel})`);
-      porNivel[g.nivel] = (porNivel[g.nivel] || 0) + costo;
+      out.push({ p, clase: Math.min(p.clases, clase), nivel: g.nivel, supuesta, fecha: f });
     });
+  });
+  return out;
+}
+function materialesMes(mes) {
+  const porNivel = {}, faltan = new Set(); let supuestas = 0;
+  clasesDadas(mes + '-01', sumarDias(sumarMes(mes, 1) + '-01', -1)).forEach(x => {
+    const costo = itemsDeClase(x.p, x.clase).reduce((t, it) => t + costoItem(it), 0);
+    if (!(x.p.items || []).length) faltan.add(`${x.p.nombre} (${x.nivel})`);
+    if (x.supuesta) supuestas++;
+    porNivel[x.nivel] = (porNivel[x.nivel] || 0) + costo;
   });
   return { porNivel, total: Object.values(porNivel).reduce((t, v) => t + v, 0), faltan: [...faltan], supuestas };
 }
+
+/* ---------- Resina: ventas, compras y stock ---------- */
+// Gramos de resina que dice el detalle: "Resina: 2 x 2 kg", "Kit 2 kg resina", "2 kits de 500 g"...
+function gramosDeNota(nota) {
+  const t = String(nota || '').toLowerCase();
+  if (!/resina/.test(t)) return 0;
+  const m = t.match(/(\d+(?:[.,]\d+)?)\s*(kg|kilos?|gramos|grs?|g)\b/); if (!m) return 0;
+  const g = parseFloat(m[1].replace(',', '.')) * (/^k/.test(m[2]) ? 1000 : 1);
+  const q = t.match(/(\d+)\s*x\s*\d/) || t.match(/(\d+)\s*kits?\b/);
+  return g * (q ? Number(q[1]) : 1);
+}
+const esSena = m => /seña/i.test(m.nota || '');
+const ventaResina = m => m.tipo === 'ingreso' && m.concepto === 'Venta de insumos' && !esSena(m) ? gramosDeNota(m.nota) : 0;
+const compraResina = m => m.tipo === 'gasto' && m.concepto === 'Resina y materiales' ? gramosDeNota(m.nota) : 0;
+const kgTxt = g => (Math.round(g / 100) / 10).toLocaleString('es-AR') + ' kg';
+const PRESENTACIONES = () => (S.config.finanzas.presentaciones && S.config.finanzas.presentaciones.length) ? S.config.finanzas.presentaciones
+  : [{ g: 2000, precio: 96500 }, { g: 1000, precio: 0 }, { g: 500, precio: 26500 }];
+const presTxt = g => g >= 1000 ? (g / 1000).toLocaleString('es-AR') + ' kg' : g + ' g';
+// Stock: lo que se contó + lo que se compró − lo que se vendió − lo que se usó en las clases (resina epoxi sebrox)
+function stockResina() {
+  const s = S.config.finanzas.resina; if (!s || !s.fecha) return null;
+  const h = hoyISO(), despues = m => (m.fecha || '') > s.fecha && (m.fecha || '') <= h;
+  const compras = S.movs.filter(despues).reduce((t, m) => t + compraResina(m), 0);
+  const ventas = S.movs.filter(despues).reduce((t, m) => t + ventaResina(m), 0);
+  const clases = clasesDadas(sumarDias(s.fecha, 1), h).reduce((t, x) => t + itemsDeClase(x.p, x.clase).filter(it => it.insumoId === 'i-resina').reduce((u, it) => u + (Number(it.cant) || 0), 0), 0);
+  return { fecha: s.fecha, inicial: Number(s.g) || 0, compras, ventas, clases, total: (Number(s.g) || 0) + compras - ventas - clases };
+}
+function resinaHTML() {
+  const st = stockResina();
+  const fila = (t, v, cls = '') => `<div class="cf-row ${cls}"><span>${t}</span><b>${v}</b></div>`;
+  return `<h2>Resina</h2><div class="card">
+    ${st ? `${fila(`Contaste el ${corta(st.fecha)}`, kgTxt(st.inicial), 'sub')}
+      ${st.compras ? fila('+ Compraste', kgTxt(st.compras), 'sub') : ''}
+      ${st.ventas ? fila('− Vendiste', kgTxt(st.ventas), 'sub') : ''}
+      ${st.clases ? fila('− Usaste en clases', kgTxt(st.clases), 'sub') : ''}
+      ${fila('Te queda', `<span style="color:${st.total < 2000 ? 'var(--warn)' : 'inherit'}">${kgTxt(st.total)}</span>`, 'tot')}
+      ${st.total < 2000 ? '<p class="hint" style="color:var(--warn)">Te queda menos de un kit de 2 kg: pedile resina a tu proveedor.</p>' : ''}`
+      : '<p class="hint" style="margin-top:0">Contá cuánta resina epoxi tenés hoy (en kg) y la app va llevando el stock: suma lo que comprás y resta lo que vendés y lo que se usa en las clases.</p>'}
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+      <button type="button" class="btn sm primary" data-vender-resina>Vender resina</button>
+      <button type="button" class="btn sm" data-comprar-resina>Compré resina</button>
+      <button type="button" class="btn sm ghost" data-contar-resina>${st ? 'Corregir stock' : 'Contar stock'}</button>
+    </div></div>`;
+}
+function hojaVenderResina() {
+  const pres = PRESENTACIONES(), h = hoyISO();
+  abrirHoja(`${cabecera('Vender resina')}
+    <form id="f-vres">
+      <label class="f">Presentación<select class="in" name="g">${pres.map((p, i) => `<option value="${i}">${presTxt(p.g)}${p.precio ? ' · ' + plata(p.precio) : ''}</option>`).join('')}</select></label>
+      <div class="grid2">
+        <label class="f">Cantidad<input class="in" name="cant" inputmode="numeric" value="1"></label>
+        <label class="f">Descuento (%)<input class="in" name="desc" inputmode="numeric" placeholder="0"></label>
+      </div>
+      <label class="f">Precio cobrado ($)<input class="in" name="monto" inputmode="numeric" required></label>
+      <label class="f">A quién (opcional)<input class="in" name="quien" placeholder="Nombre"></label>
+      <div class="grid2">
+        <label class="f">¿Cómo pagó?<select class="in" name="medio">${MEDIOS.map(md => `<option value="${esc(md)}">${MEDIO_TXT[md] || md}</option>`).join('')}</select></label>
+        <label class="f">Fecha<input class="in" type="date" name="fecha" value="${esc(h)}"></label>
+      </div>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="sena"> Es una seña (todavía no se lleva la resina)</label>
+      <p class="hint" id="vres-info"></p>
+      <button type="submit" class="btn primary block">Registrar venta</button>
+    </form>`);
+  const f = $('#f-vres');
+  const num = v => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
+  const calc = (tocoMonto) => {
+    const p = pres[Number(f.g.value)] || pres[0], cant = Math.max(1, num(f.cant.value)), d = Math.min(100, num(f.desc.value));
+    const lista = (p.precio || 0) * cant;
+    if (!tocoMonto && lista) f.monto.value = Math.round(lista * (1 - d / 100)).toLocaleString('es-AR');
+    $('#vres-info').textContent = `${cant} × ${presTxt(p.g)} = ${kgTxt(p.g * cant)}${lista ? ` · precio de lista ${plata(lista)}` : ''}`;
+  };
+  ['g', 'cant', 'desc'].forEach(k => f[k].addEventListener('input', () => calc(false)));
+  calc(false);
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const p = pres[Number(f.g.value)] || pres[0], cant = Math.max(1, num(f.cant.value)), d = num(f.desc.value), monto = num(f.monto.value);
+    if (!monto) { toast('Poné el precio cobrado.'); return; }
+    const nota = `${f.sena.checked ? 'Seña · ' : ''}Resina: ${cant} x ${presTxt(p.g)}${f.quien.value.trim() ? ' (' + f.quien.value.trim() + ')' : ''}${d ? ` · ${d}% de descuento` : ''}`;
+    guardarMov({ id: nuevoId('m-'), fecha: f.fecha.value || h, tipo: 'ingreso', concepto: 'Venta de insumos', monto, medio: f.medio.value, nota, alumnoId: '', grupoId: '' });
+    if (!f.sena.checked && !d && Math.round(monto / cant) !== p.precio) {   // si cobró otro precio sin descuento, queda como nuevo precio de lista
+      S.config.finanzas.presentaciones = pres.map(x => x === p ? { ...x, precio: Math.round(monto / cant) } : x); guardarConfig();
+    }
+    cerrarHoja(); pintar(); toast(`Venta registrada: ${plata(monto)}.`);
+  });
+}
+function hojaComprarResina() {
+  const h = hoyISO();
+  abrirHoja(`${cabecera('Compré resina')}
+    <form id="f-cres">
+      <div class="grid2">
+        <label class="f">Cantidad de kits<input class="in" name="cant" inputmode="numeric" value="1"></label>
+        <label class="f">Kg por kit<input class="in" name="kg" inputmode="decimal" value="2"></label>
+      </div>
+      <label class="f">Total pagado ($)<input class="in" name="monto" inputmode="numeric" value="${(precioUnit(insumoPorId('i-resina')) * 2000 || '').toLocaleString('es-AR')}" required></label>
+      <div class="grid2">
+        <label class="f">¿Cómo pagaste?<select class="in" name="medio">${MEDIOS.map(md => `<option value="${esc(md)}" ${md === 'Transferencia' ? 'selected' : ''}>${MEDIO_TXT[md] || md}</option>`).join('')}</select></label>
+        <label class="f">Fecha<input class="in" type="date" name="fecha" value="${esc(h)}"></label>
+      </div>
+      <button type="submit" class="btn primary block">Registrar compra</button>
+    </form>`);
+  const f = $('#f-cres');
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const cant = Math.max(1, parseInt(f.cant.value, 10) || 1), kg = parseFloat(String(f.kg.value).replace(',', '.')) || 2, monto = parseInt(f.monto.value.replace(/\D/g, ''), 10) || 0;
+    if (!monto) { toast('Poné cuánto pagaste.'); return; }
+    guardarMov({ id: nuevoId('m-'), fecha: f.fecha.value || h, tipo: 'gasto', concepto: 'Resina y materiales', monto, medio: f.medio.value, nota: `Resina: ${cant} x ${kg.toLocaleString('es-AR')} kg (proveedor)`, alumnoId: '', grupoId: '' });
+    const ins = insumoPorId('i-resina');   // el precio de la resina queda actualizado para calcular costos
+    if (ins && kg === 2) { ins.precio = Math.round(monto / cant); ins.cant = 2000; guardarConfig(); }
+    cerrarHoja(); pintar(); toast(`Compra registrada: ${cant} × ${kg} kg.`);
+  });
+}
+function hojaContarResina() {
+  const st = stockResina(), h = hoyISO();
+  abrirHoja(`${cabecera('Contar la resina')}
+    <p class="sub">Pesá o contá la resina epoxi que tenés <b>al terminar el día</b> (con las ventas y clases de ese día ya hechas).</p>
+    <form id="f-rcont">
+      <label class="f">Kg que tenés<input class="in" name="kg" inputmode="decimal" value="${st ? (Math.round(st.total / 100) / 10).toString().replace('.', ',') : ''}" required></label>
+      <label class="f">Fecha<input class="in" type="date" name="fecha" value="${esc(h)}" max="${esc(h)}"></label>
+      <button type="submit" class="btn primary block">Guardar</button>
+    </form>`);
+  const f = $('#f-rcont');
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const kg = parseFloat(String(f.kg.value).replace(',', '.')); if (isNaN(kg)) { toast('Poné los kg.'); return; }
+    S.config.finanzas.resina = { fecha: f.fecha.value || h, g: Math.round(kg * 1000) };
+    guardarConfig(); cerrarHoja(); pintar(); toast('Stock de resina guardado.');
+  });
+}
+
 // Costo de la resina que se vende: se detecta "kit 2 kg" en el detalle (las señas no, se cuenta cuando se paga el resto)
 function costoResinaVendida(movs) {
-  const r = insumoPorId('i-resina'), pg = precioUnit(r);
-  return movs.filter(m => m.tipo === 'ingreso' && m.concepto === 'Venta de insumos' && !/seña/i.test(m.nota || ''))
-    .reduce((t, m) => { const k = String(m.nota || '').match(/(\d+(?:[.,]\d+)?)\s*kg/i); return t + (k ? parseFloat(k[1].replace(',', '.')) * 1000 * pg : 0); }, 0);
+  const pg = precioUnit(insumoPorId('i-resina'));
+  return movs.reduce((t, m) => t + ventaResina(m) * pg, 0);
 }
 function resultadosHTML() {
   const mes = fMesFin, h = hoyISO(), hoyMes = h.slice(0, 7), esHoy = mes === hoyMes;
@@ -2500,6 +2637,9 @@ document.addEventListener('click', e => {
   if (d.finMes) { fMesFin = sumarMes(fMesFin, Number(d.finMes)); return pintar(); }
   if ('saldoFin' in d) return hojaSaldoFin();
   if ('pegarMovs' in d) return hojaPegarMovs();
+  if ('venderResina' in d) return hojaVenderResina();
+  if ('comprarResina' in d) return hojaComprarResina();
+  if ('contarResina' in d) return hojaContarResina();
   if (d.listoFijo) { const [i, mes] = d.listoFijo.split('|'), f = (S.config.fijos || [])[Number(i)]; if (!f) return;
     const L = S.config.finanzas.listos = S.config.finanzas.listos || {}, k = claveListo(f, mes);
     if (L[k]) delete L[k]; else L[k] = true;
