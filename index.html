@@ -517,6 +517,8 @@ function normalizarConfig() {
   if (!S.config.inicios || typeof S.config.inicios !== 'object' || Array.isArray(S.config.inicios)) S.config.inicios = {};
   // Finanzas: plata con la que se arranca (por medio de pago) para el cash flow
   if (!S.config.finanzas || typeof S.config.finanzas !== 'object' || Array.isArray(S.config.finanzas)) S.config.finanzas = {};
+  // Alumnos que terminaron el Inicial y no van a seguir: no aparecen en "Terminan el Inicial"
+  if (!S.config.sinPaso || typeof S.config.sinPaso !== 'object' || Array.isArray(S.config.sinPaso)) S.config.sinPaso = {};
 }
 normalizarConfig();
 let cola = store.get(LS_COLA, []);   // cambios que no llegaron a Drive
@@ -602,11 +604,11 @@ const costoAlumno = n => (S.config.materiales[n] || []).reduce((t, m) => t + (Nu
 let configT;
 // La planilla guarda precios, materiales, insumos, productos, clases y cambios de fecha.
 // Los pases de grupo viajan adentro de "cambios" (marcados con tipo: 'pase') porque la planilla no conoce otra clave.
-const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra', 'terminos', 'inicios', 'finanzas'];
+const CLAVES_EXTRA = ['insumos', 'productos', 'clases', 'cambios', 'pases', 'fijos', 'origenes', 'viaGorra', 'terminos', 'inicios', 'finanzas', 'sinPaso'];
 // Los gastos fijos y el origen de cada alumno también viajan adentro de "cambios" (tipo: 'extra')
 function configParaEnviar() {
-  const { pases, fijos, origenes, viaGorra, terminos, inicios, finanzas, ...resto } = S.config;
-  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {}, terminos: terminos || {}, inicios: inicios || {}, finanzas: finanzas || {} };
+  const { pases, fijos, origenes, viaGorra, terminos, inicios, finanzas, sinPaso, ...resto } = S.config;
+  const extra = { id: 'x-extra', tipo: 'extra', fijos: fijos || [], origenes: origenes || {}, viaGorra: viaGorra || {}, terminos: terminos || {}, inicios: inicios || {}, finanzas: finanzas || {}, sinPaso: sinPaso || {} };
   return { ...resto, cambios: [...(S.config.cambios || []), ...(pases || []).map(p => ({ ...p, tipo: 'pase' })), extra] };
 }
 function desempacarConfig(cfg) {
@@ -617,7 +619,7 @@ function desempacarConfig(cfg) {
     const ps = cfg.cambios.filter(c => c && c.tipo === 'pase');
     if (ps.length) cfg.pases = ps.map(({ tipo, ...p }) => p);
     const ex = cfg.cambios.find(c => c && c.tipo === 'extra');
-    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; if (ex.terminos && typeof ex.terminos === 'object') cfg.terminos = ex.terminos; if (ex.inicios && typeof ex.inicios === 'object') cfg.inicios = ex.inicios; if (ex.finanzas && typeof ex.finanzas === 'object') cfg.finanzas = ex.finanzas; }
+    if (ex) { if (Array.isArray(ex.fijos)) cfg.fijos = ex.fijos; if (ex.origenes && typeof ex.origenes === 'object') cfg.origenes = ex.origenes; if (ex.viaGorra && typeof ex.viaGorra === 'object') cfg.viaGorra = ex.viaGorra; if (ex.terminos && typeof ex.terminos === 'object') cfg.terminos = ex.terminos; if (ex.inicios && typeof ex.inicios === 'object') cfg.inicios = ex.inicios; if (ex.finanzas && typeof ex.finanzas === 'object') cfg.finanzas = ex.finanzas; if (ex.sinPaso && typeof ex.sinPaso === 'object') cfg.sinPaso = ex.sinPaso; }
     cfg.cambios = cfg.cambios.filter(c => !(c && (c.tipo === 'pase' || c.tipo === 'extra')));
   }
   return cfg;
@@ -843,7 +845,7 @@ function pasoLotes() {
   const siguio = a => S.alumnos.some(o => o.id !== a.id && mismaPersona(a, o) && o.estado !== 'Baja' && grupoPorId(o.grupoId) && !['Inicial', 'Clase a la gorra'].includes(grupoPorId(o.grupoId).nivel));
   const lotes = {};
   S.grupos.filter(g => clasesNivel(g)).forEach(G => alumnosDe(G).forEach(a => {
-    if (a.estado === 'Baja' || siguio(a)) return;
+    if (a.estado === 'Baja' || siguio(a) || (S.config.sinPaso || {})[a.id]) return;
     const fs = fechasAlumno(a); if (!fs.length) return;
     const fin = fs[fs.length - 1]; if (fin < desde || fin > hasta) return;
     const k = G.id + '|' + fin; (lotes[k] = lotes[k] || { G, fin, als: [] }).als.push(a);
@@ -877,7 +879,9 @@ function pasoLotes() {
 function pasoHTML() {
   const ls = pasoLotes(); if (!ls.length) return '';
   return `<h2>Terminan el Inicial</h2>${ls.map(L => `<div class="card" style="margin-bottom:10px">
-      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>${cap(diaDe(L.fin))} ${horario(L.G)}</b><div class="det">${L.als.length} ${L.fin < hoyISO() ? 'terminaron' : 'terminan'} el ${corta(L.fin)} · ${esc(L.als.map(a => a.nombre.split(' ')[0]).join(', '))}</div></div></div>
+      <div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>${cap(diaDe(L.fin))} ${horario(L.G)}</b><div class="det">${L.als.length} ${L.fin < hoyISO() ? 'terminaron' : 'terminan'} el ${corta(L.fin)} · ${esc(L.als.map(a => a.nombre.split(' ')[0]).join(', '))}</div></div>
+        <button type="button" class="btn sm ghost" data-quitar-paso="${L.als.map(a => a.id).join(',')}" title="Sacar este aviso">✕ Quitar</button></div>
+      ${L.als.length > 1 ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${L.als.map(a => `<button type="button" class="btn sm ghost" data-quitar-paso="${a.id}">✕ ${esc(a.nombre.split(' ')[0])}</button>`).join('')}</div>` : ''}
       <div class="det" style="margin:8px 0 4px">Turnos libres para su Intermedio:</div>
       ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.mismo ? ' <span class="e-chip">su mismo horario</span>' : o.otroDia ? ' <span class="e-chip">otro día, su horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
         <button type="button" class="btn sm" data-crear-int="${o.hor.inicio}|${o.hor.fin}|${o.s}">Crear Intermedio</button></div>`).join('')
@@ -2687,6 +2691,11 @@ document.addEventListener('click', e => {
   if (d.addEn) return hojaAlumno('', d.addEn);
   if (d.editAl) return hojaAlumno(d.editAl);
   if (d.editGrupo) return hojaGrupoEditar(d.editGrupo);
+  if (d.quitarPaso) {
+    const ids = d.quitarPaso.split(','), noms = ids.map(id => (S.alumnos.find(x => x.id === id) || {}).nombre || '').filter(Boolean).map(n => n.split(' ')[0]).join(', ');
+    if (!confirm(`¿Sacar a ${noms} de "Terminan el Inicial"? No se borra de la app, solo deja de aparecer en este aviso.`)) return;
+    ids.forEach(id => { S.config.sinPaso[id] = new Date().toISOString().slice(0, 10); }); guardarConfig(); pintar(); return toast('Listo, ya no aparece en el aviso.');
+  }
   if (d.crearInt) { const [ini, fin, s] = d.crearInt.split('|'); return hojaGrupoEditar('', { nivel: 'Intermedio', fechas: Array.from({ length: 5 }, (_, i) => sumarDias(s, i * 14)), inicio: ini, fin, cupo: 4 }); }
   if (d.wa) return hojaWa(d.wa);
   if ('enviar' in d) { const a = S.alumnos.find(x => x.id === d.al); cerrarHoja(); return abrirWa(a, d.enviar ? llenar(CFG.tpl[d.enviar], a) : ''); }
