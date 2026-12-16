@@ -890,6 +890,12 @@ function libreDesde(dia0, hor, clases, ignorar) {
   }
   return '';
 }
+// Como libreDesde, pero sin que las 5 primeras clases caigan en Nochebuena, Navidad, 31/12 o Año Nuevo
+function libreSinFiesta(dia0, hor, ignorar) {
+  let s = libreDesde(dia0, hor, 9, ignorar);
+  for (let k = 0; k < 8 && s && [0, 1, 2, 3, 4].some(i => fiestaDe(sumarDias(s, i * 14))); k++) s = libreDesde(sumarDias(s, 14), hor, 9, ignorar);
+  return s;
+}
 function pasoLotes() {
   const h = hoyISO(), desde = sumarDias(h, -28), hasta = sumarDias(h, 35);
   const siguio = a => S.alumnos.some(o => o.id !== a.id && mismaPersona(a, o) && o.estado !== 'Baja' && grupoPorId(o.grupoId) && !['Inicial', 'Clase a la gorra'].includes(grupoPorId(o.grupoId).nivel));
@@ -908,7 +914,7 @@ function pasoLotes() {
     const ops = [];
     hors.forEach((hor, i) => [7, 14].forEach(d => {
       let s0 = sumarDias(L.fin, d); while (s0 < h0) s0 = sumarDias(s0, 14);
-      const s = libreDesde(s0, hor, 9);
+      const s = libreSinFiesta(s0, hor);
       const otro = ops.find(o => o.hor.inicio === hor.inicio && o.hor.fin === hor.fin);
       if (s && otro && s < otro.s) ops.splice(ops.indexOf(otro), 1);
       if (s && !ops.some(o => o.hor.inicio === hor.inicio && o.hor.fin === hor.fin)) ops.push({ hor, s, mismo: i === 0, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
@@ -917,7 +923,7 @@ function pasoLotes() {
     {
       let s0 = sumarDias(L.fin, 14); while (s0 < h0) s0 = sumarDias(s0, 14);
       const nadieDesde = fechasOrd(L.G).every(f => f < s0 || !asistentes(L.G, f));
-      if (nadieDesde && libreDesde(s0, L.G, 9, L.G.id) === s0) {
+      if (nadieDesde && libreSinFiesta(s0, L.G, L.G.id) === s0) {
         const otro = ops.find(o => o.mismo);
         if (!otro || s0 < otro.s) { if (otro) ops.splice(ops.indexOf(otro), 1); ops.push({ hor: { inicio: L.G.inicio, fin: L.G.fin }, s: s0, mismo: true, reemplaza: L.G.id, espera: 14 }); }
       }
@@ -928,11 +934,17 @@ function pasoLotes() {
     if (!ops.some(o => o.espera <= 35)) [1, 2, 3, 4, 5, 6].filter(w => w !== dia).forEach(w => {
       let s0 = sumarDias(L.fin, 6); while (dateOf(s0).getDay() !== w) s0 = sumarDias(s0, 1);
       while (s0 < h0) s0 = sumarDias(s0, 7);
-      const s = [libreDesde(s0, L.G, 9), libreDesde(sumarDias(s0, 7), L.G, 9)].filter(Boolean).sort()[0];
+      const s = [libreSinFiesta(s0, L.G), libreSinFiesta(sumarDias(s0, 7), L.G)].filter(Boolean).sort()[0];
       if (s) otros.push({ hor: { inicio: L.G.inicio, fin: L.G.fin }, s, otroDia: true, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
     });
     otros.sort((x, y) => x.s.localeCompare(y.s));
-    return { ...L, ops: [...ops.filter(o => o.espera <= 35), ...otros.slice(0, 2), ...ops.filter(o => o.espera > 35)].slice(0, 4) };
+    // Intermedios ya creados que arrancan pronto (o ya arrancaron hace poco) y tienen lugar: primero el de su mismo día y horario
+    const ya = S.grupos.filter(g => g.nivel === 'Intermedio' && ocupados(g) < g.cupo).map(g => {
+      const fs = fechasOrd(g), f0 = fs[0] || '', prox = fs.find(f => f >= h0);
+      return { g, f0, prox, mismo: g.inicio === L.G.inicio && g.fin === L.G.fin && f0 && dateOf(f0).getDay() === dia };
+    }).filter(x => x.prox && x.f0 > sumarDias(L.fin, -28) && x.f0 <= sumarDias(L.fin, 56))
+      .sort((x, y) => y.mismo - x.mismo || x.prox.localeCompare(y.prox)).slice(0, 3);
+    return { ...L, ya, ops: [...ops.filter(o => o.espera <= 35), ...otros.slice(0, 2), ...ops.filter(o => o.espera > 35)].slice(0, ya.length ? 2 : 4) };
   });
 }
 function pasoHTML() {
@@ -941,7 +953,10 @@ function pasoHTML() {
       <div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>${cap(diaDe(L.fin))} ${horario(L.G)}</b><div class="det">${L.als.length} ${L.fin < hoyISO() ? 'terminaron' : 'terminan'} el ${corta(L.fin)} · ${esc(L.als.map(a => a.nombre.split(' ')[0]).join(', '))}</div></div>
         <button type="button" class="btn sm ghost" data-quitar-paso="${L.als.map(a => a.id).join(',')}" title="Sacar este aviso">✕ Quitar</button></div>
       ${L.als.length > 1 ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${L.als.map(a => `<button type="button" class="btn sm ghost" data-quitar-paso="${a.id}">✕ ${esc(a.nombre.split(' ')[0])}</button>`).join('')}</div>` : ''}
-      <div class="det" style="margin:8px 0 4px">Turnos libres para su Intermedio:</div>
+      ${L.ya.length ? `<div class="det" style="margin:8px 0 4px"><b>Intermedios que ya creaste, con lugar:</b></div>
+      ${L.ya.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(x.prox))} ${horario(x.g)} · ${x.f0 >= hoyISO() ? 'arranca el ' + corta(x.f0) : 'próxima ' + corta(x.prox)} · ${ocupados(x.g)} de ${x.g.cupo}${x.mismo ? ' <span class="e-chip">su mismo horario</span>' : ''}</span>
+        <button type="button" class="btn sm primary" data-sumar-int="${L.als.map(a => a.id).join(',')}" data-g="${x.g.id}">Sumar acá</button></div>`).join('')}` : ''}
+      <div class="det" style="margin:8px 0 4px">${L.ya.length ? 'O crear otro Intermedio en estos turnos libres:' : 'Turnos libres para su Intermedio:'}</div>
       ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.reemplaza ? ' <span class="e-chip">su mismo horario · pasa el Inicial a Intermedio</span>' : o.mismo ? ' <span class="e-chip">su mismo horario</span>' : o.otroDia ? ' <span class="e-chip">otro día, su horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
         <button type="button" class="btn sm" data-crear-int="${o.hor.inicio}|${o.hor.fin}|${o.s}|${o.reemplaza || ''}|${L.als.map(a => a.id).join(',')}">Crear Intermedio</button></div>`).join('')
         : '<div class="empty">Ese día no hay turnos libres en los próximos meses.</div>'}
@@ -2770,7 +2785,7 @@ document.addEventListener('click', e => {
     ids.forEach(id => { S.config.sinPaso[id] = new Date().toISOString().slice(0, 10); }); guardarConfig(); pintar(); return toast('Listo, ya no aparece en el aviso.');
   }
   if (d.crearInt) { const [ini, fin, s, gid, als] = d.crearInt.split('|'); return hojaGrupoEditar('', { nivel: 'Intermedio', fechas: Array.from({ length: 5 }, (_, i) => sumarDias(s, i * 14)), inicio: ini, fin, cupo: 4, reemplaza: gid ? { gid, desde: s } : null, sumar: als || '' }); }
-  if (d.sumarInt) return hojaSumarInt(d.sumarInt.split(','));
+  if (d.sumarInt) return hojaSumarInt(d.sumarInt.split(','), d.g || '');
   if (d.wa) return hojaWa(d.wa);
   if ('enviar' in d) { const a = S.alumnos.find(x => x.id === d.al); cerrarHoja(); return abrirWa(a, d.enviar ? llenar(CFG.tpl[d.enviar], a) : ''); }
   if ('quitarFecha' in d) { t.parentElement.remove(); return; }
