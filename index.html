@@ -739,10 +739,11 @@ function hojaSumarInt(ids, gidSel, nivelSel) {
   const als = ids.map(id => S.alumnos.find(x => x.id === id)).filter(Boolean), h = hoyISO();
   if (!als.length) return;
   const nivel = nivelSel || (gidSel && (grupoPorId(gidSel) || {}).nivel) || 'Intermedio';
-  const gs = gruposFuturos(nivel).filter(g => !soloRecupera(g)), sel = gidSel && gs.some(g => g.id === gidSel) ? gidSel : (gs.find(g => ocupados(g) < g.cupo) || gs[0] || {}).id;
+  // Solo grupos que todavía no arrancaron: los que ya van por la clase 2 o más no reciben alumnos que empiezan el nivel
+  const gs = gruposFuturos(nivel).filter(g => !soloRecupera(g) && (fechasOrd(g)[0] || '') >= h), sel = gidSel && gs.some(g => g.id === gidSel) ? gidSel : (gs.find(g => ocupados(g) < g.cupo) || gs[0] || {}).id;
   abrirHoja(`${cabecera('Sumar a un grupo')}
     <form id="f-sum">
-      <p class="sub">Se anotan en el grupo que elijas con sus mismos datos, y en el Inicial quedan como que terminaron.</p>
+      <p class="sub">Se anotan en el grupo que elijas con sus mismos datos, y en el Inicial quedan como que terminaron. Solo aparecen grupos que todavía no arrancaron, así empiezan todos desde la clase 1.</p>
       <h2>Quiénes</h2>
       <div class="card" style="padding:6px 14px">${als.map(a => `<label class="row" style="gap:10px;padding:8px 0;font-size:15px;flex-wrap:nowrap"><input type="checkbox" name="al" value="${a.id}" checked style="width:20px;height:20px"> ${esc(a.nombre)}</label>`).join('')}</div>
       <label class="f">Nivel<select class="in" id="sum-nivel" data-no-focus="1">${['Intermedio', 'Avanzado'].map(n => `<option ${n === nivel ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -750,7 +751,7 @@ function hojaSumarInt(ids, gidSel, nivelSel) {
       <div class="card" style="padding:6px 14px">${gs.length ? gs.map(g => { const f = fechasOrd(g).find(x => x >= h), oc = ocupados(g);
         return `<label class="row" style="gap:10px;padding:9px 0;border-top:1px solid var(--line);flex-wrap:nowrap;align-items:flex-start"><input type="radio" name="g" value="${g.id}" ${g.id === sel ? 'checked' : ''} style="width:20px;height:20px">
           <span><b>${esc(cap(diaDe(f)))} ${horario(g)}</b><br><span class="det">${progresoGrupoTxt(g)} · ${oc} de ${g.cupo} lugares${oc >= g.cupo ? ' · <b style="color:var(--warn)">completo</b>' : ''}</span></span></label>`; }).join('')
-        : `<div class="empty">No hay grupos de ${esc(nivel)} con fechas por delante. Crealo primero desde el aviso con "Crear Intermedio".</div>`}</div>
+        : `<div class="empty">No hay grupos de ${esc(nivel)} que todavía no hayan arrancado. Crealo primero desde el aviso con "Crear Intermedio" o en un turno de Inicial libre.</div>`}</div>
       <label class="f">Estado<select class="in" name="estado" data-no-focus="1">${['Reservó', 'Seña pagada', 'Cuota pagada'].map(e => `<option>${e}</option>`).join('')}</select></label>
       <div class="row" style="margin-top:10px"><button type="submit" class="btn primary" ${gs.length ? '' : 'disabled'}>Sumar</button></div>
     </form>`);
@@ -939,12 +940,12 @@ function pasoLotes() {
       if (s) otros.push({ hor: { inicio: L.G.inicio, fin: L.G.fin }, s, otroDia: true, espera: (dateOf(s) - dateOf(L.fin)) / 864e5 });
     });
     otros.sort((x, y) => x.s.localeCompare(y.s));
-    // Intermedios ya creados que arrancan pronto (o ya arrancaron hace poco) y tienen lugar: primero el de su mismo día y horario
+    // Intermedios ya creados que todavía no arrancaron y tienen lugar: primero el de su mismo día y horario
     // No cuentan los grupos armados solo para recuperar una clase (sin alumnos propios, con gente que viene por cambio de fecha) ni los de una sola fecha
     const ya = S.grupos.filter(g => g.nivel === 'Intermedio' && ocupados(g) < g.cupo && fechasOrd(g).length > 1 && !soloRecupera(g)).map(g => {
       const fs = fechasOrd(g), f0 = fs[0] || '', prox = fs.find(f => f >= h0);
       return { g, f0, prox, mismo: g.inicio === L.G.inicio && g.fin === L.G.fin && f0 && dateOf(f0).getDay() === dia };
-    }).filter(x => x.prox && x.f0 > sumarDias(L.fin, -28) && x.f0 <= sumarDias(L.fin, 56))
+    }).filter(x => x.prox && x.f0 >= h0 && x.f0 <= sumarDias(L.fin, 56))   // solo grupos que todavía no arrancaron: se empieza desde la clase 1
       .sort((x, y) => y.mismo - x.mismo || x.prox.localeCompare(y.prox)).slice(0, 3);
     return { ...L, ya, ops: [...ops.filter(o => o.espera <= 35), ...otros.slice(0, 2), ...ops.filter(o => o.espera > 35)].slice(0, ya.length ? 2 : 4) };
   });
@@ -956,7 +957,7 @@ function pasoHTML() {
         <button type="button" class="btn sm ghost" data-quitar-paso="${L.als.map(a => a.id).join(',')}" title="Sacar este aviso">✕ Quitar</button></div>
       ${L.als.length > 1 ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${L.als.map(a => `<button type="button" class="btn sm ghost" data-quitar-paso="${a.id}">✕ ${esc(a.nombre.split(' ')[0])}</button>`).join('')}</div>` : ''}
       ${L.ya.length ? `<div class="det" style="margin:8px 0 4px"><b>Intermedios que ya creaste, con lugar:</b></div>
-      ${L.ya.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(x.prox))} ${horario(x.g)} · ${x.f0 >= hoyISO() ? 'arranca el ' + corta(x.f0) : 'próxima ' + corta(x.prox)} · ${ocupados(x.g)} de ${x.g.cupo}${x.mismo ? ' <span class="e-chip">su mismo horario</span>' : ''}</span>
+      ${L.ya.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(x.prox))} ${horario(x.g)} · arranca el ${corta(x.f0)} · ${ocupados(x.g)} de ${x.g.cupo}${x.mismo ? ' <span class="e-chip">su mismo horario</span>' : ''}</span>
         <button type="button" class="btn sm primary" data-sumar-int="${L.als.map(a => a.id).join(',')}" data-g="${x.g.id}">Sumar acá</button></div>`).join('')}` : ''}
       <div class="det" style="margin:8px 0 4px">${L.ya.length ? 'O crear otro Intermedio en estos turnos libres:' : 'Turnos libres para su Intermedio:'}</div>
       ${L.ops.length ? L.ops.map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${cap(diaDe(o.s))} ${hhmm(o.hor.inicio)} a ${hhmm(o.hor.fin)} hs · desde ${corta(o.s)}${o.reemplaza ? ' <span class="e-chip">su mismo horario · pasa el Inicial a Intermedio</span>' : o.mismo ? ' <span class="e-chip">su mismo horario</span>' : o.otroDia ? ' <span class="e-chip">otro día, su horario</span>' : ''}${o.espera > 35 ? ` <span class="det">(espera ${Math.round(o.espera / 7)} semanas)</span>` : ''}</span>
