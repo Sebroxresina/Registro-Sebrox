@@ -1218,8 +1218,9 @@ function pintarAgenda() {
   S.config.cambios.forEach(c => {
     const al = S.alumnos.find(x => x.id === c.alumnoId), g = al && grupoPorId(al.grupoId);
     if (!al || !g || al.estado === 'Baja' || (fNivel !== 'Todos' && g.nivel !== fNivel)) return;
-    const gd = c.grupoId && grupoPorId(c.grupoId);
+    const gd = c.grupoId && grupoPorId(c.grupoId), propio = grupoPorId(grupoEn(al, c.a));
     if (gd && (gd.fechas || []).includes(c.a)) return;
+    if (!c.grupoId && propio && fechasOrd(propio).includes(c.a)) return;  // ese día ya viene con su grupo
     if (verPasadas || c.a >= h) ses.push({ f: c.a, g, cambio: c, al, ini: c.inicio || g.inicio, fin: c.fin || g.fin });
   });
   ses.sort((x, y) => x.f.localeCompare(y.f) || x.ini.localeCompare(y.ini));
@@ -1280,6 +1281,7 @@ function calDelDia(f) {
     if (gd && (gd.fechas || []).includes(c.a)) return;
     const al = S.alumnos.find(x => x.id === c.alumnoId), g = al && grupoPorId(al.grupoId);
     if (!al || !g || al.estado === 'Baja') return;
+    if (!c.grupoId && fechasOrd(grupoPorId(grupoEn(al, c.a)) || g).includes(c.a)) return;
     out.push({ ini: c.inicio || g.inicio, fin: c.fin || g.fin, nivel: g.nivel, g, n: 1, tipo: 'clase', recup: al });
   });
   if (f >= h && dateOf(f).getDay() !== 0 && !fiestaDe(f)) {
@@ -1688,16 +1690,23 @@ function hojaPase(alumnoId) {
   const h = hoyISO();
   const gs = S.grupos.filter(x => x.id !== g.id && fechasOrd(x).some(f => f >= h)).sort((x, y) => (x.nivel === g.nivel ? 0 : 1) - (y.nivel === g.nivel ? 0 : 1) || ordenGrupo(x, y));
   abrirHoja(`${cabecera('Pasar a otro grupo · ' + esc(a.nombre.split(' ')[0]))}
-    <p class="sub">Hoy está en <b>${esc(g.nivel)}</b>, ${esc(cap(fechasTexto(g)))}, ${horario(g)}. Desde la fecha que elijas queda en el grupo nuevo. Las clases anteriores y lo que pagó no se tocan.</p>
+    <p class="sub">Hoy está en <b>${esc(g.nivel)}</b>, ${esc(cap(fechasTexto(g)))}, ${horario(g)}. Desde la fecha que elijas queda en el grupo nuevo. Las clases anteriores, en qué clase va y lo que pagó no se tocan.</p>
     <form id="f-pase">
-      <label class="f">Grupo nuevo<select class="in" name="grupoId" data-no-focus="1">${gs.map(x => `<option value="${x.id}">${esc(x.nivel)} · ${esc(cap(diaDe(fechasOrd(x).find(f => f >= h))))} ${horario(x)} (${ocupados(x)}/${x.cupo})</option>`).join('')}</select></label>
-      <label class="f">¿Desde qué clase?<select class="in" name="desde"></select></label>
+      <label class="f">Grupo nuevo<select class="in" name="grupoId" data-no-focus="1"><option value="__nuevo">➕ Otro día y horario, para siempre (armo un grupo nuevo)</option>${gs.map(x => `<option value="${x.id}">${esc(x.nivel)} · ${esc(cap(diaDe(fechasOrd(x).find(f => f >= h))))} ${horario(x)} (${ocupados(x)}/${x.cupo})</option>`).join('')}</select></label>
+      <div id="pase-nuevo">
+        <label class="f">Primera clase en el horario nuevo<input class="in" type="date" name="d0" value="${sumarDias(h, 1)}"></label>
+        <div class="grid2"><label class="f">Desde<input class="in" type="time" name="ini" value="${esc(g.inicio)}"></label><label class="f">Hasta<input class="in" type="time" name="fin" value="${esc(g.fin)}"></label></div>
+        <label class="f">¿Cuántas clases le quedan?<input class="in" type="number" name="cant" min="1" max="12" value="${Math.max(3, fechasOrd(g).filter(x => x >= h).length)}"></label>
+      </div>
+      <label class="f" id="pase-desde">¿Desde qué clase?<select class="in" name="desde"></select></label>
       <p class="hint" id="pase-aviso"></p>
       <div class="row" style="margin-top:6px"><button type="submit" class="btn primary">Pasar de grupo</button><button type="button" class="btn ghost" data-edit-al="${a.id}">Volver</button></div>
     </form>`);
   const f = $('#f-pase');
-  if (!gs.length) { $('#pase-aviso').textContent = 'No hay otros grupos con clases por delante. Creá uno desde Administración.'; return; }
   const armar = () => {
+    const nuevo = f.grupoId.value === '__nuevo';
+    $('#pase-nuevo').hidden = !nuevo; $('#pase-desde').hidden = nuevo;
+    if (nuevo) { $('#pase-aviso').innerHTML = 'Se arma un grupo de ' + esc(g.nivel) + ' solo para ' + esc(a.nombre.split(' ')[0]) + ', cada 15 días desde esa fecha. Sigue en la misma clase en la que iba.'; return; }
     const ng = grupoPorId(f.grupoId.value);
     f.desde.innerHTML = fechasOrd(ng).filter(x => x >= h).map(x => `<option value="${x}">${cap(diaDe(x))} ${corta(x)}</option>`).join('');
     $('#pase-aviso').innerHTML = ocupados(ng) >= ng.cupo ? '<span style="color:var(--warn);font-weight:600">⚠️ Ese grupo ya está completo.</span>' : ng.nivel !== g.nivel ? `<span style="color:var(--warn);font-weight:600">Ojo: es de otro nivel (${esc(ng.nivel)}).</span>` : '';
@@ -1705,17 +1714,30 @@ function hojaPase(alumnoId) {
   f.grupoId.addEventListener('change', armar); armar();
   f.addEventListener('submit', e => {
     e.preventDefault();
-    const ng = grupoPorId(f.grupoId.value), desde = f.desde.value;
+    let ng = grupoPorId(f.grupoId.value), desde = f.desde.value;
+    if (f.grupoId.value === '__nuevo') {
+      const d0 = f.d0.value, cant = Math.max(1, Math.min(12, parseInt(f.cant.value, 10) || 1));
+      if (!d0 || d0 < h) { toast('Elegí la fecha de su primera clase en el horario nuevo.'); return; }
+      if (!(f.fin.value > f.ini.value)) { toast('Revisá el horario.'); return; }
+      // El grupo nuevo se queda con las clases que ya hizo, así sigue contando desde la clase en la que iba
+      const hechas = fechasBase(a).filter(x => x < d0);
+      ng = { id: nuevoId('g-'), nivel: g.nivel, fechas: [...hechas, ...Array.from({ length: cant }, (_, i) => sumarDias(d0, i * 14))], inicio: f.ini.value, fin: f.fin.value, cupo: g.cupo || 4, link: '', nota: '' };
+      S.grupos.push(ng); enviar({ action: 'guardarGrupo', data: ng }); desde = d0;
+      S.config.pases = S.config.pases.filter(p => p.alumnoId !== a.id);
+    }
     if (!ng || !desde) { toast('Elegí el grupo y la fecha.'); return; }
     // Si todavía no tuvo ninguna clase en su grupo, se cambia de grupo directamente
-    const yaTuvo = fechasBase(a).some(x => x < desde);
+    const yaTuvo = f.grupoId.value !== '__nuevo' && fechasBase(a).some(x => x < desde);
     if (yaTuvo) S.config.pases.push({ id: nuevoId('p-'), alumnoId: a.id, deGrupo: g.id, aGrupo: ng.id, desde });
     // Los cambios de fecha de clases que ya no son de su grupo quedan sin efecto
     S.config.cambios = S.config.cambios.filter(c => !(c.alumnoId === a.id && c.de >= desde));
+    // Si ya tenía anotado venir en ese horario un día que ahora es de su grupo nuevo, ese cambio sobra
+    S.config.cambios = S.config.cambios.filter(c => !(c.alumnoId === a.id && !c.grupoId && fechasOrd(ng).includes(c.a) && (c.inicio || '') < ng.fin && ng.inicio < (c.fin || '')));
     a.grupoId = ng.id; a.act = new Date().toISOString();
     guardarLocal(); enviar({ action: 'guardarAlumno', data: a }); guardarConfig();
     pintar(); hojaAlumno(a.id);
-    toast(`Listo: ${a.nombre.split(' ')[0]} pasa a ${ng.nivel} de ${horario(ng)} desde el ${corta(desde)}.`);
+    const vacio = !S.alumnos.some(x => x.grupoId === g.id && OCUPAN.includes(x.estado)) && !S.config.pases.some(p => p.deGrupo === g.id);
+    toast(`Listo: ${a.nombre.split(' ')[0]} pasa a ${ng.nivel} de ${horario(ng)} desde el ${corta(desde)}.${vacio ? ' Su grupo de antes quedó vacío: si no lo usás, lo podés borrar sin perder nada.' : ''}`);
   });
 }
 function deshacerPase(id) {
@@ -2900,7 +2922,7 @@ document.addEventListener('click', e => {
   }
   if (d.borrarGrupo) {
     const g = grupoPorId(d.borrarGrupo), n = alumnosDe(g).length;
-    if (!confirm(n ? `Este grupo tiene ${n} alumno${n === 1 ? '' : 's'}. Van a quedar "sin grupo". ¿Borrarlo igual?` : '¿Borrar este grupo?')) return;
+    if (!confirm(n ? `⚠️ Este grupo tiene ${n} alumno${n === 1 ? '' : 's'}.\n\nSi lo borrás quedan "sin grupo" y se pierden sus fechas, sus cambios de fecha y en qué clase van.\n\nSi alguien se cambia de día u horario, no borres el grupo: en su ficha tocá "Pasar a otro grupo" y elegí "Otro día y horario, para siempre".\n\n¿Borrarlo igual?` : '¿Borrar este grupo?')) return;
     S.grupos = S.grupos.filter(x => x.id !== g.id);
     S.alumnos.forEach(a => { if (a.grupoId === g.id) { a.grupoId = ''; enviar({ action: 'guardarAlumno', data: a }); } });
     guardarLocal(); enviar({ action: 'borrarGrupo', id: g.id });
