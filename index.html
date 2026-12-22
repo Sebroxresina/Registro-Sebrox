@@ -1308,7 +1308,10 @@ function calHTML() {
   const its = calDelDia(calDia), fi = fiestaDe(calDia);
   const filas = its.map(it => {
     const hora = `<span class="h">${hhmm(it.ini)} a ${hhmm(it.fin)}</span>`;
-    if (it.tipo === 'libre' && it.std) return `<div class="cal-r libre" style="border-color:${COL_LIBRE}">${hora}<span><b>Turno libre</b><small>No hay ninguna clase en este horario</small></span></div>`;
+    if (it.tipo === 'libre' && it.std) return `<div class="cal-r libre" style="border-color:${COL_LIBRE};display:block">
+        <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>Turno libre</b><small>No hay ninguna clase en este horario</small></span></div>
+        <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><span class="det" style="width:100%">Crear grupo acá:</span>
+          ${['Inicial', 'Intermedio'].map(n => `<button type="button" class="btn sm" style="border-color:${COL_NIV[n]};box-shadow:inset 4px 0 0 ${COL_NIV[n]}" data-crear-grupo="${n}|${it.ini}|${it.fin}|${calDia}">+ ${n}</button>`).join('')}</div></div>`;
     if (it.tipo === 'libre') return `<div class="cal-r libre" style="border-color:${COL_LIBRE};display:block">
         <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>Libre</b><small>${it.ini_lib ? 'Turno de Inicial sin nadie: puede arrancar un Inicial o un Intermedio' : `Ese día no viene nadie del ${esc(it.nivel)}`}</small></span></div>
         ${it.ini_lib && calDia >= hoyISO() ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-add-en="${it.g.id}">+ Anotar en Inicial</button><button type="button" class="btn sm" data-crear-int="${it.g.inicio}|${it.g.fin}|${calDia}|${it.g.id}">Arrancar Intermedio</button></div>` : ''}</div>`;
@@ -2832,6 +2835,8 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if ('cerrar' in d) return cerrarHoja();
   if (d.calDia) { calDia = d.calDia; return pintarCal(); }
+  if (d.crearGrupo) { const [nivel, ini, fin, f0] = d.crearGrupo.split('|'), k = clasesNivel({ nivel }) || 5;
+    return hojaGrupoEditar('', { nivel, fechas: Array.from({ length: k }, (_, i) => sumarDias(f0, i * 14)), inicio: ini, fin, cupo: 4 }); }
   if (d.calMes) { const [y, m] = calMes.split('-').map(Number), nd = new Date(y, m - 1 + Number(d.calMes), 1); calMes = `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`; return pintarCal(); }
   if ('extender' in d) return hojaExtender();
   if ('fijos' in d) return hojaFijos();
