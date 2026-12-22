@@ -1048,8 +1048,7 @@ function planExtender() {
     if (!conAlumnos(g)) { if (ult >= h || MENSUALES.includes(g.nivel)) quedan.push(g); return; }
     if (MENSUALES.includes(g.nivel)) {
       // Siguen los mismos alumnos: se suman fechas cada 14 días, mismo día y horario
-      const nuevas = [];
-      for (let d = sumarDias(ult, 14); d <= hasta; d = sumarDias(d, 14)) if (d >= h) nuevas.push(d);
+      const nuevas = siguientesFechas(g, hasta).filter(d => d >= h);
       // Un Inicial no se estira sobre un turno que ya tomó otro grupo (por ejemplo, un Intermedio que lo reemplazó)
       if (clasesNivel(g)) { const k = nuevas.findIndex(d => S.grupos.some(o => o.id !== g.id && seSolapan(o, g) && fechasOrd(o).includes(d))); if (k >= 0) nuevas.splice(k); }
       if (nuevas.length) agregar.push({ g, nuevas });
@@ -1086,6 +1085,17 @@ function hojaExtender() {
     ${nada ? '<div class="empty">No hay nada para agregar: el calendario ya llega hasta esa fecha.</div>' : ''}
     <div class="row" style="margin-top:10px">${nada ? '' : '<button type="button" class="btn primary" data-extender-ok>Agregar las fechas</button>'}<button type="button" class="btn ghost" data-cerrar>${nada ? 'Cerrar' : 'Cancelar'}</button></div>`);
 }
+// Próximas fechas de un grupo que sigue cada 15 días. Si la última clase se movió de día (por ejemplo por las fiestas),
+// se sigue contando desde su día de siempre, no desde el día movido.
+function siguientesFechas(g, hasta) {
+  const f = fechasOrd(g), ult = f[f.length - 1], cuenta = {};
+  f.forEach(x => { const d = dateOf(x).getDay(); cuenta[d] = (cuenta[d] || 0) + 1; });
+  const dia = Number(Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a])[0]);
+  const base = [...f].reverse().find(x => dateOf(x).getDay() === dia) || ult, out = [];
+  const cerca = d => f.some(x => Math.abs(dateOf(x) - dateOf(d)) < 4 * 864e5);
+  for (let d = sumarDias(base, 14); d <= hasta; d = sumarDias(d, 14)) if (d > ult && !cerca(d)) out.push(d);
+  return out;
+}
 // Intermedio y Avanzado siguen mes a mes con los mismos alumnos: la app les suma sola las próximas fechas
 // (cada 15 días, mismo día y horario) para que siempre tengan al menos 2 meses cargados. Si una fecha se pisa con otro grupo, ahí frena.
 function autoExtender() {
@@ -1095,7 +1105,7 @@ function autoExtender() {
     const f = fechasOrd(g), ult = f[f.length - 1];
     if (!ult || ult < sumarDias(h, -21) || ult >= sumarDias(h, 35)) return;
     const nuevas = [];
-    for (let d = sumarDias(ult, 14); d <= hasta; d = sumarDias(d, 14)) {
+    for (const d of siguientesFechas(g, hasta)) {
       if (S.grupos.some(o => o.id !== g.id && seSolapan(o, g) && fechasOrd(o).includes(d))) break;
       if (d >= h) nuevas.push(d);
     }
