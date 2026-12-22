@@ -570,7 +570,20 @@ const diaDe = iso => DIAS[dateOf(iso).getDay()];
 const hhmm = t => { const [h, m] = String(t || '').split(':'); return m && m !== '00' ? `${+h}:${m}` : `${+h}`; };
 const horario = g => `${hhmm(g.inicio)} a ${hhmm(g.fin)} hs`;
 // Los intensivos son 2 clases: el mismo día y horario, una semana después. Si el grupo tiene cargada una sola fecha, se suma la segunda.
-const fechasOrd = g => { const fs = (g.fechas || []).slice().sort(); if (INTENSIVOS.includes(g.nivel) && fs.length === 1) fs.push(sumarDias(fs[0], 7)); return fs; };
+const fechasOrd = g => {
+  const fs = (g.fechas || []).slice().sort();
+  if (INTENSIVOS.includes(g.nivel) && fs.length === 1) fs.push(sumarDias(fs[0], 7));
+  // En el Inicial cada alumno hace 2 clases (su día y 15 días después): si al grupo le falta esa segunda fecha, se cuenta igual
+  if (g.nivel === 'Inicial' && g.id && fs.length && S && S.alumnos) {
+    S.alumnos.forEach(a => {
+      if (a.grupoId !== g.id || !OCUPAN.includes(a.estado)) return;
+      const ini = ((S.config || {}).inicios || {})[a.id] || fs[0], seg = sumarDias(ini, 14);
+      if (fs.includes(ini) && !fs.includes(seg)) fs.push(seg);
+    });
+    fs.sort();
+  }
+  return fs;
+};
 const diasEntre = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
 function fechasTexto(g) {
   const f = fechasOrd(g);
