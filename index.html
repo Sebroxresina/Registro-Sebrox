@@ -1301,7 +1301,8 @@ function calDelDia(f) {
     const it = { ini: g.inicio, fin: g.fin, nivel: g.nivel, g, n };
     if (n > 0) out.push({ ...it, tipo: 'clase' });
     else if (soloRecupera(g)) return;
-    else if (g.nivel === 'Inicial' || propios) out.push({ ...it, tipo: 'libre', ini_lib: g.nivel === 'Inicial' });
+    else if (g.nivel === 'Inicial') out.push({ ...it, tipo: 'espera', ini_lib: true });  // turno de Inicial armado, todavía sin anotados
+    else if (propios) out.push({ ...it, tipo: 'libre' });                                // ese día no viene nadie del grupo
     else out.push({ ...it, tipo: 'espera' });  // grupo ya creado que todavía no tiene alumnos
   });
   // Recuperaciones en otro horario, sin grupo
@@ -1333,7 +1334,7 @@ function calHTML() {
   for (let d = 1; d <= dias; d++) {
     const f = `${calMes}-${String(d).padStart(2, '0')}`, its = calDelDia(f), fi = fiestaDe(f), dom = dateOf(f).getDay() === 0;
     celdas += `<button type="button" class="cal-d${f < h ? ' past' : ''}${f === h ? ' hoy' : ''}${f === calDia ? ' sel' : ''}${dom ? ' dom' : ''}${fi ? ' fiesta' : ''}" data-cal-dia="${f}" aria-label="${cap(diaDe(f))} ${corta(f)}">
-      <span class="cal-n">${d}</span>${fi ? '<em>fiesta</em>' : ''}${its.map(it => `<i style="background:${colorCal(it)}${it.tipo === 'espera' ? ';opacity:.45' : ''}"></i>`).join('')}</button>`;
+      <span class="cal-n">${d}</span>${fi ? '<em>fiesta</em>' : ''}${its.map(it => `<i style="background:${colorCal(it)}${it.tipo === 'espera' ? ';opacity:.5' : ''}"></i>`).join('')}</button>`;
   }
   const its = calDelDia(calDia), fi = fiestaDe(calDia);
   const filas = its.map(it => {
@@ -1342,8 +1343,8 @@ function calHTML() {
         <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>Turno libre</b><small>No hay ninguna clase en este horario</small></span></div>
         <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><span class="det" style="width:100%">Crear grupo acá:</span>
           ${['Inicial', 'Intermedio'].map(n => `<button type="button" class="btn sm" style="border-color:${COL_NIV[n]};box-shadow:inset 4px 0 0 ${COL_NIV[n]}" data-crear-grupo="${n}|${it.ini}|${it.fin}|${calDia}">+ ${n}</button>`).join('')}</div></div>`;
-    if (it.tipo === 'libre') return `<div class="cal-r libre" style="border-color:${COL_LIBRE};display:block">
-        <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>Libre</b><small>${it.ini_lib ? 'Turno de Inicial sin nadie: puede arrancar un Inicial o un Intermedio' : `Ese día no viene nadie del ${esc(it.nivel)}`}</small></span></div>
+    if (it.tipo === 'libre' || it.ini_lib) return `<div class="cal-r${it.ini_lib ? '' : ' libre'}" style="border-color:${colorCal(it)};display:block">
+        <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>${it.ini_lib ? 'Inicial' : 'Libre'}</b><small>${it.ini_lib ? 'Todavía sin anotados: puede arrancar un Inicial o un Intermedio' : `Ese día no viene nadie del ${esc(it.nivel)}`}</small></span></div>
         ${it.ini_lib && calDia >= hoyISO() ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-add-en="${it.g.id}">+ Anotar en Inicial</button><button type="button" class="btn sm" data-crear-int="${it.g.inicio}|${it.g.fin}|${calDia}|${it.g.id}">Arrancar Intermedio</button></div>` : ''}</div>`;
     if (it.recup) return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-edit-al="${it.recup.id}">${hora}<span><b>${esc(it.nivel)}</b><small>${esc(it.recup.nombre)} recupera una clase</small></span></button>`;
     if (it.tipo === 'espera') return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-grupo="${it.g.id}">${hora}<span><b>${esc(it.nivel)}</b><small>Grupo creado, todavía sin alumnos (0 de ${it.g.cupo})</small></span></button>`;
@@ -1354,7 +1355,7 @@ function calHTML() {
   }).join('');
   return `<div class="cal">
     <div class="cal-top"><button type="button" class="cal-nav" data-cal-mes="-1" aria-label="Mes anterior">‹</button><b>${cap(mesTxt)}</b><button type="button" class="cal-nav" data-cal-mes="1" aria-label="Mes siguiente">›</button></div>
-    <div class="cal-ley">${['Inicial', 'Intermedio', 'Avanzado'].map(n => `<span><i style="background:${COL_NIV[n]}"></i>${n}</span>`).join('')}<span><i style="background:${COL_LIBRE}"></i>Libre</span><span><i style="background:${COL_NIV['Clase a la gorra']}"></i>Gorra</span><span><i style="background:${COL_NIV['Etapa 1 intensiva']}"></i>Intensivo</span></div>
+    <div class="cal-ley">${['Inicial', 'Intermedio', 'Avanzado'].map(n => `<span><i style="background:${COL_NIV[n]}"></i>${n}</span>`).join('')}<span><i style="background:${COL_LIBRE}"></i>Libre</span><span><i style="background:${COL_NIV['Clase a la gorra']}"></i>Gorra</span><span><i style="background:${COL_NIV['Etapa 1 intensiva']}"></i>Intensivo</span><span><i style="background:${COL_NIV['Inicial']};opacity:.5"></i>Clarito: sin anotados todavía</span></div>
     <div class="cal-g">${celdas}</div>
     <div class="cal-x"><h3>${cap(diaDe(calDia))} ${corta(calDia)}${fi ? ` · <span style="color:var(--warn)">${fi}</span>` : ''}</h3>
       ${filas || `<div class="empty">${dateOf(calDia).getDay() === 0 ? 'Domingo, sin clases.' : fi ? 'Día de fiesta, sin clases.' : 'No hay clases.'}</div>`}</div>
