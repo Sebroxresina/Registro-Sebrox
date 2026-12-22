@@ -1086,6 +1086,26 @@ function hojaExtender() {
     ${nada ? '<div class="empty">No hay nada para agregar: el calendario ya llega hasta esa fecha.</div>' : ''}
     <div class="row" style="margin-top:10px">${nada ? '' : '<button type="button" class="btn primary" data-extender-ok>Agregar las fechas</button>'}<button type="button" class="btn ghost" data-cerrar>${nada ? 'Cerrar' : 'Cancelar'}</button></div>`);
 }
+// Intermedio y Avanzado siguen mes a mes con los mismos alumnos: la app les suma sola las próximas fechas
+// (cada 15 días, mismo día y horario) para que siempre tengan al menos 2 meses cargados. Si una fecha se pisa con otro grupo, ahí frena.
+function autoExtender() {
+  const h = hoyISO(), hasta = sumarDias(h, 60), tocados = [];
+  S.grupos.forEach(g => {
+    if (!['Intermedio', 'Avanzado'].includes(g.nivel) || !conAlumnos(g)) return;
+    const f = fechasOrd(g), ult = f[f.length - 1];
+    if (!ult || ult < sumarDias(h, -21) || ult >= sumarDias(h, 35)) return;
+    const nuevas = [];
+    for (let d = sumarDias(ult, 14); d <= hasta; d = sumarDias(d, 14)) {
+      if (S.grupos.some(o => o.id !== g.id && seSolapan(o, g) && fechasOrd(o).includes(d))) break;
+      if (d >= h) nuevas.push(d);
+    }
+    if (!nuevas.length) return;
+    g.fechas = [...new Set([...(g.fechas || []), ...nuevas])].sort();
+    enviar({ action: 'guardarGrupo', data: g }); tocados.push(g);
+  });
+  if (tocados.length) { guardarLocal(); pintar(); }
+  return tocados;
+}
 function aplicarExtender() {
   const pl = planExtender();
   pl.agregar.forEach(x => { x.g.fechas = [...new Set([...(x.g.fechas || []), ...x.nuevas])].sort(); enviar({ action: 'guardarGrupo', data: x.g }); });
@@ -3072,7 +3092,7 @@ async function cargarDeDrive(avisar) {
     if (!j.grupos.length && S.grupos.length) {
       await llamar({ action: 'importar', data: { grupos: S.grupos, alumnos: S.alumnos, movs: S.movs, config: configParaEnviar() } }).then(aplicarDrive);
       toast('Subí los grupos a la planilla de Drive.');
-    } else { aplicarDrive(j); if (avisar) toast('Actualizado desde Drive.'); }
+    } else { aplicarDrive(j); autoExtender(); if (avisar) toast('Actualizado desde Drive.'); }
   } catch (e) { syncEstado = 'error'; ultimoError = explicarError(e); if (avisar) toast(ultimoError); }
   pintar();
 }
@@ -3102,6 +3122,7 @@ async function copiar(txt) {
 }
 
 irA('agenda');
+if (!conectado()) autoExtender();
 cargarDeDrive(false);
 window.addEventListener('online', vaciarCola);
 
