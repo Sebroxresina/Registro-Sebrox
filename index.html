@@ -76,6 +76,30 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .ok-chip{background:#EAF4EA;color:#245C2A}
 .iconbtn{appearance:none;border:0;background:none;cursor:pointer;padding:8px;border-radius:10px;min-width:40px;min-height:40px;color:var(--muted)}
 .iconbtn:hover{background:#F3E7D0}
+.cal{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin:8px 0 14px}
+.cal-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.cal-top b{font-size:17px}
+.cal-nav{appearance:none;border:1px solid var(--line);background:var(--bg);border-radius:10px;width:38px;height:34px;font-size:18px;cursor:pointer;color:var(--brown)}
+.cal-ley{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.cal-ley span{display:inline-flex;align-items:center;gap:4px}
+.cal-ley i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal-h{font-size:10.5px;font-weight:700;color:var(--muted);text-align:center;padding:2px 0}
+.cal-d{appearance:none;border:1px solid var(--line);background:#fff;border-radius:8px;min-height:58px;padding:3px 3px 4px;display:flex;flex-direction:column;align-items:stretch;gap:2px;cursor:pointer;font:inherit;color:var(--ink)}
+.cal-d .cal-n{font-size:12px;font-weight:700;text-align:left;line-height:1.1}
+.cal-d i{display:block;height:7px;border-radius:3px}
+.cal-d.past{opacity:.45}
+.cal-d.dom{background:#F5EEE2}
+.cal-d.hoy{border-color:var(--brown);box-shadow:inset 0 0 0 1px var(--brown)}
+.cal-d.sel{outline:2px solid var(--gold);outline-offset:1px}
+.cal-d.fiesta .cal-n{color:var(--warn)}
+.cal-d em{font-style:normal;font-size:9px;color:var(--warn);line-height:1}
+.cal-x{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.cal-x h3{margin:0 0 6px;font-size:15px}
+.cal-r{display:flex;align-items:center;gap:10px;width:100%;appearance:none;border:0;border-left:6px solid;background:var(--bg);border-radius:10px;padding:9px 10px;margin:5px 0;font:inherit;text-align:left;color:var(--ink);cursor:pointer}
+.cal-r .h{font-weight:700;font-size:13px;min-width:74px}
+.cal-r small{display:block;color:var(--muted);font-size:12px}
+.cal-r.libre{background:#E8F6EC}
 .filters{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
 .filters button{appearance:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;color:var(--muted)}
 .filters button[aria-pressed="true"]{background:var(--brown);border-color:var(--brown);color:#FFEDC3}
@@ -259,6 +283,7 @@ textarea.in{min-height:96px;resize:vertical;line-height:1.4}
   <section id="v-agenda">
     <h1>Agenda</h1>
     <p class="sub">Próximas clases de todos los grupos. Tocá una para ver quiénes vienen y escribirles.</p>
+    <div id="agenda-cal"></div>
     <div id="agenda-choques"></div>
     <button type="button" class="btn sm block" data-extender style="margin:6px 0 4px">📅 Repetir el calendario 2 meses</button>
     <div id="agenda-todo"></div>
@@ -1160,6 +1185,7 @@ function chipNivel(n) { return `<span class="chip ${NIVEL_CLASE[n] || ''}">${esc
 function chipEstado(e) { return `<span class="e-chip e-${esc(String(e).split(' ')[0])}">${esc(e)}</span>`; }
 
 function pintarAgenda() {
+  pintarCal();
   $('#agenda-choques').innerHTML = choquesHTML();
   $('#agenda-todo').innerHTML = todoHTML();
   $('#agenda-paso').innerHTML = pasoHTML();
@@ -1228,6 +1254,78 @@ function pintarAgenda() {
   $('#agenda-list').innerHTML = html;
   $('#btn-pasadas').textContent = verPasadas ? 'Ocultar las pasadas' : 'Ver también las pasadas';
 }
+
+// ---------- Calendario por colores ----------
+const COL_NIV = { 'Inicial': '#F2C230', 'Intermedio': '#EE8A2B', 'Avanzado': '#D23B2E', 'Clase a la gorra': '#B07CD8', 'Etapa 1 intensiva': '#4A8FD6', 'Etapa 2 intensiva': '#4A8FD6' };
+const COL_LIBRE = '#3BA55C';
+// Turnos de siempre que se marcan en verde cuando no hay ninguna clase (de lunes a sábado)
+const TURNOS_STD = [['09:00', '11:00'], ['15:00', '17:00'], ['18:00', '20:00']];
+let calMes = '', calDia = '';
+const seTocan = (a, b) => a.ini < b.fin && b.ini < a.fin;
+function calDelDia(f) {
+  const out = [], h = hoyISO();
+  S.grupos.forEach(g => {
+    if (!fechasOrd(g).includes(f)) return;
+    const n = asistentes(g, f), propios = S.alumnos.some(a => a.grupoId === g.id && OCUPAN.includes(a.estado));
+    const it = { ini: g.inicio, fin: g.fin, nivel: g.nivel, g, n };
+    if (n > 0) out.push({ ...it, tipo: 'clase' });
+    else if (soloRecupera(g)) return;
+    else if (g.nivel === 'Inicial' || propios) out.push({ ...it, tipo: 'libre', ini_lib: g.nivel === 'Inicial' });
+    else out.push({ ...it, tipo: 'espera' });  // grupo ya creado que todavía no tiene alumnos
+  });
+  // Recuperaciones en otro horario, sin grupo
+  S.config.cambios.forEach(c => {
+    if (c.a !== f) return;
+    const gd = c.grupoId && grupoPorId(c.grupoId);
+    if (gd && (gd.fechas || []).includes(c.a)) return;
+    const al = S.alumnos.find(x => x.id === c.alumnoId), g = al && grupoPorId(al.grupoId);
+    if (!al || !g || al.estado === 'Baja') return;
+    out.push({ ini: c.inicio || g.inicio, fin: c.fin || g.fin, nivel: g.nivel, g, n: 1, tipo: 'clase', recup: al });
+  });
+  if (f >= h && dateOf(f).getDay() !== 0 && !fiestaDe(f)) {
+    TURNOS_STD.forEach(([ini, fin]) => {
+      const t = { ini, fin };
+      if (!out.some(o => seTocan(o, t))) out.push({ ini, fin, tipo: 'libre', std: true });
+    });
+  }
+  return out.sort((a, b) => a.ini.localeCompare(b.ini));
+}
+const colorCal = it => it.tipo === 'libre' ? COL_LIBRE : (COL_NIV[it.nivel] || '#999');
+function calHTML() {
+  const h = hoyISO();
+  if (!calMes) calMes = h.slice(0, 7);
+  if (!calDia) calDia = h;
+  const [y, m] = calMes.split('-').map(Number), dias = new Date(y, m, 0).getDate(), off = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const mesTxt = new Date(y, m - 1, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+  let celdas = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(d => `<div class="cal-h">${d}</div>`).join('') + '<div></div>'.repeat(off);
+  for (let d = 1; d <= dias; d++) {
+    const f = `${calMes}-${String(d).padStart(2, '0')}`, its = calDelDia(f), fi = fiestaDe(f), dom = dateOf(f).getDay() === 0;
+    celdas += `<button type="button" class="cal-d${f < h ? ' past' : ''}${f === h ? ' hoy' : ''}${f === calDia ? ' sel' : ''}${dom ? ' dom' : ''}${fi ? ' fiesta' : ''}" data-cal-dia="${f}" aria-label="${cap(diaDe(f))} ${corta(f)}">
+      <span class="cal-n">${d}</span>${fi ? '<em>fiesta</em>' : ''}${its.map(it => `<i style="background:${colorCal(it)}${it.tipo === 'espera' ? ';opacity:.45' : ''}"></i>`).join('')}</button>`;
+  }
+  const its = calDelDia(calDia), fi = fiestaDe(calDia);
+  const filas = its.map(it => {
+    const hora = `<span class="h">${hhmm(it.ini)} a ${hhmm(it.fin)}</span>`;
+    if (it.tipo === 'libre' && it.std) return `<div class="cal-r libre" style="border-color:${COL_LIBRE}">${hora}<span><b>Turno libre</b><small>No hay ninguna clase en este horario</small></span></div>`;
+    if (it.tipo === 'libre') return `<div class="cal-r libre" style="border-color:${COL_LIBRE};display:block">
+        <div style="display:flex;gap:10px;align-items:center">${hora}<span><b>Libre</b><small>${it.ini_lib ? 'Turno de Inicial sin nadie: puede arrancar un Inicial o un Intermedio' : `Ese día no viene nadie del ${esc(it.nivel)}`}</small></span></div>
+        ${it.ini_lib && calDia >= hoyISO() ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-add-en="${it.g.id}">+ Anotar en Inicial</button><button type="button" class="btn sm" data-crear-int="${it.g.inicio}|${it.g.fin}|${calDia}|${it.g.id}">Arrancar Intermedio</button></div>` : ''}</div>`;
+    if (it.recup) return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-edit-al="${it.recup.id}">${hora}<span><b>${esc(it.nivel)}</b><small>${esc(it.recup.nombre)} recupera una clase</small></span></button>`;
+    if (it.tipo === 'espera') return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-grupo="${it.g.id}">${hora}<span><b>${esc(it.nivel)}</b><small>Grupo creado, todavía sin alumnos (0 de ${it.g.cupo})</small></span></button>`;
+    const fs = fechasOrd(it.g), nro = fs.indexOf(calDia) + 1;
+    if (soloRecupera(it.g)) { const q = S.config.cambios.filter(c => c.grupoId === it.g.id && c.a === calDia).map(c => (S.alumnos.find(a => a.id === c.alumnoId) || {}).nombre).filter(Boolean).map(n => n.split(' ')[0]);
+      return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-grupo="${it.g.id}">${hora}<span><b>${esc(it.nivel)}</b><small>Recuperan: ${esc(q.join(', '))}</small></span></button>`; }
+    return `<button type="button" class="cal-r" style="border-color:${colorCal(it)}" data-grupo="${it.g.id}">${hora}<span><b>${esc(it.nivel)}</b><small>${it.n} de ${it.g.cupo} vienen${it.g.nivel !== 'Inicial' && fs.length > 1 ? ` · clase ${nro}` : ''}</small></span></button>`;
+  }).join('');
+  return `<div class="cal">
+    <div class="cal-top"><button type="button" class="cal-nav" data-cal-mes="-1" aria-label="Mes anterior">‹</button><b>${cap(mesTxt)}</b><button type="button" class="cal-nav" data-cal-mes="1" aria-label="Mes siguiente">›</button></div>
+    <div class="cal-ley">${['Inicial', 'Intermedio', 'Avanzado'].map(n => `<span><i style="background:${COL_NIV[n]}"></i>${n}</span>`).join('')}<span><i style="background:${COL_LIBRE}"></i>Libre</span><span><i style="background:${COL_NIV['Clase a la gorra']}"></i>Gorra</span><span><i style="background:${COL_NIV['Etapa 1 intensiva']}"></i>Intensivo</span></div>
+    <div class="cal-g">${celdas}</div>
+    <div class="cal-x"><h3>${cap(diaDe(calDia))} ${corta(calDia)}${fi ? ` · <span style="color:var(--warn)">${fi}</span>` : ''}</h3>
+      ${filas || `<div class="empty">${dateOf(calDia).getDay() === 0 ? 'Domingo, sin clases.' : fi ? 'Día de fiesta, sin clases.' : 'No hay clases.'}</div>`}</div>
+  </div>`;
+}
+function pintarCal() { const el = $('#agenda-cal'); if (el) el.innerHTML = calHTML(); }
 
 // Fechas en que en Argentina casi nadie viene (Nochebuena, Navidad, fin de año, Año Nuevo)
 const FIESTAS = { '12-24': 'Nochebuena', '12-25': 'Navidad', '12-31': 'víspera de Año Nuevo', '01-01': 'Año Nuevo' };
@@ -2711,6 +2809,8 @@ document.addEventListener('click', e => {
   if (!t) return;
   const d = t.dataset;
   if ('cerrar' in d) return cerrarHoja();
+  if (d.calDia) { calDia = d.calDia; return pintarCal(); }
+  if (d.calMes) { const [y, m] = calMes.split('-').map(Number), nd = new Date(y, m - 1 + Number(d.calMes), 1); calMes = `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`; return pintarCal(); }
   if ('extender' in d) return hojaExtender();
   if ('fijos' in d) return hojaFijos();
   if (d.pasarIni) return pasarAInicial(d.pasarIni);
