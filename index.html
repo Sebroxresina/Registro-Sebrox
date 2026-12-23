@@ -1767,7 +1767,8 @@ function hojaPase(alumnoId) {
       if (!d0 || d0 < h) { toast('Elegí la fecha de su primera clase en el horario nuevo.'); return; }
       if (!(f.fin.value > f.ini.value)) { toast('Revisá el horario.'); return; }
       // El grupo nuevo se queda con las clases que ya hizo, así sigue contando desde la clase en la que iba
-      const hechas = fechasBase(a).filter(x => x < d0);
+      // (si una de esas clases ya la había pasado a un día del horario nuevo, esa no cuenta: la hace en el grupo nuevo)
+      const hechas = fechasBase(a).filter(x => x < d0 && !cambiosDe(a).some(c => c.de === x && c.a >= d0));
       ng = { id: nuevoId('g-'), nivel: g.nivel, fechas: [...hechas, ...Array.from({ length: cant }, (_, i) => sumarDias(d0, i * 14))], inicio: f.ini.value, fin: f.fin.value, cupo: g.cupo || 4, link: '', nota: '' };
       S.grupos.push(ng); enviar({ action: 'guardarGrupo', data: ng }); desde = d0;
       S.config.pases = S.config.pases.filter(p => p.alumnoId !== a.id);
