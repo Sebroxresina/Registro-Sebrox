@@ -2368,7 +2368,68 @@ function cashFlowHTML() {
       : '<p class="hint" style="margin:0">Cargá la plata de hoy (paso 1) para ver cómo te da la plata en los próximos meses.</p>'}
   </div>`;
 
-  return paso1 + nav + flujo + medios + resinaHTML() + fijos + proy;
+  return paso1 + nav + flujo + medios + deudasHTML() + resinaHTML() + fijos + proy;
+}
+// ---------- Le debo a… (proveedores u otros a los que todavía no les pagaste) ----------
+const deudas = () => (S.config.finanzas.deudas = Array.isArray(S.config.finanzas.deudas) ? S.config.finanzas.deudas : []);
+function deudasHTML() {
+  const ds = deudas().filter(d => d.monto > 0), tot = ds.reduce((t, d) => t + d.monto, 0);
+  return `<h2>Le debo a…</h2><div class="card">
+    ${ds.length ? ds.map(d => `<div class="cf-row" style="align-items:center;gap:8px"><span><b>${esc(d.a)}</b>${d.nota ? `<br><small class="det">${esc(d.nota)} · desde el ${corta(d.fecha)}</small>` : `<br><small class="det">desde el ${corta(d.fecha)}</small>`}</span>
+        <span style="display:flex;align-items:center;gap:8px"><b>${plata(d.monto)}</b><button type="button" class="btn sm primary" data-pagar-deuda="${d.id}">Pagué</button></span></div>`).join('')
+      + (ds.length > 1 ? `<div class="cf-row tot"><span>Total que debés</span><b>${plata(tot)}</b></div>` : '')
+      : '<p class="hint" style="margin-top:0">No le debés nada a nadie. Si quedás debiendo algo (por ejemplo resina al proveedor), anotalo acá para no olvidarte.</p>'}
+    <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-nueva-deuda>+ Anotar lo que debo</button></div></div>`;
+}
+function hojaNuevaDeuda() {
+  const h = hoyISO();
+  abrirHoja(`${cabecera('Anotar lo que debo')}
+    <form id="f-deuda">
+      <label class="f">¿A quién?<input class="in" name="a" required placeholder="Ej.: Juani"></label>
+      <label class="f">¿Cuánto? ($)<input class="in" name="monto" inputmode="numeric" required></label>
+      <label class="f">¿De qué? (opcional)<input class="in" name="nota" placeholder="Ej.: resina, kit 2 kg"></label>
+      <div class="grid2">
+        <label class="f">Cuando lo pague, cargarlo como<select class="in" name="concepto">${CONCEPTOS_OUT.map(c => `<option>${c}</option>`).join('')}</select></label>
+        <label class="f">Desde<input class="in" type="date" name="fecha" value="${esc(h)}"></label>
+      </div>
+      <p class="hint">Esto no descuenta plata: es solo para acordarte. Cuando lo pagues, tocás "Pagué" y ahí se carga como gasto.</p>
+      <button type="submit" class="btn primary block">Guardar</button>
+    </form>`);
+  const f = $('#f-deuda');
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const monto = parseInt(String(f.monto.value).replace(/\D/g, ''), 10) || 0;
+    if (!f.a.value.trim() || !monto) { toast('Poné a quién y cuánto.'); return; }
+    deudas().push({ id: nuevoId('d-'), a: f.a.value.trim(), monto, nota: f.nota.value.trim(), concepto: f.concepto.value, fecha: f.fecha.value || h });
+    guardarConfig(); cerrarHoja(); pintar(); toast('Anotado.');
+  });
+}
+function hojaPagarDeuda(id) {
+  const d = deudas().find(x => x.id === id), h = hoyISO(); if (!d) return;
+  abrirHoja(`${cabecera('Pagué')}
+    <p class="sub">Le debés <b>${plata(d.monto)}</b> a <b>${esc(d.a)}</b>${d.nota ? ' (' + esc(d.nota) + ')' : ''}.</p>
+    <form id="f-pdeuda">
+      <label class="f">¿Cuánto pagaste? ($)<input class="in" name="monto" inputmode="numeric" value="${d.monto.toLocaleString('es-AR')}" required></label>
+      <div class="grid2">
+        <label class="f">¿Cómo pagaste?<select class="in" name="medio">${MEDIOS.map(md => `<option value="${esc(md)}" ${md === 'Transferencia' ? 'selected' : ''}>${MEDIO_TXT[md] || md}</option>`).join('')}</select></label>
+        <label class="f">Fecha<input class="in" type="date" name="fecha" value="${esc(h)}"></label>
+      </div>
+      <p class="hint">Se carga como gasto en la caja. Si pagás una parte, queda anotado lo que falta.</p>
+      <button type="submit" class="btn primary block">Registrar pago</button>
+      <button type="button" class="btn ghost block" id="d-borrar" style="margin-top:8px">Borrar (lo anoté mal)</button>
+    </form>`);
+  const f = $('#f-pdeuda');
+  $('#d-borrar').addEventListener('click', () => { S.config.finanzas.deudas = deudas().filter(x => x.id !== id); guardarConfig(); cerrarHoja(); pintar(); toast('Borrado.'); });
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const monto = Math.min(d.monto, parseInt(String(f.monto.value).replace(/\D/g, ''), 10) || 0);
+    if (!monto) { toast('Poné cuánto pagaste.'); return; }
+    guardarMov({ id: nuevoId('m-'), fecha: f.fecha.value || h, tipo: 'gasto', concepto: d.concepto || 'Otro gasto', monto, medio: f.medio.value, nota: `Pago de deuda a ${d.a}${d.nota ? ' (' + d.nota + ')' : ''}`, alumnoId: '', grupoId: '' });
+    d.monto -= monto;
+    if (d.monto <= 0) S.config.finanzas.deudas = deudas().filter(x => x.id !== id);
+    guardarConfig(); cerrarHoja(); pintar();
+    toast(d.monto > 0 ? `Pago registrado. Falta ${plata(d.monto)}.` : 'Listo, deuda saldada.');
+  });
 }
 
 // Cargar varios movimientos de una vez: se pega un bloque de texto (una línea por movimiento) que arma Claude
@@ -2914,6 +2975,8 @@ document.addEventListener('click', e => {
   if ('saldoFin' in d) return hojaSaldoFin();
   if ('pegarMovs' in d) return hojaPegarMovs();
   if ('venderResina' in d) return hojaVenderResina();
+  if ('nuevaDeuda' in d) return hojaNuevaDeuda();
+  if (d.pagarDeuda) return hojaPagarDeuda(d.pagarDeuda);
   if ('comprarResina' in d) return hojaComprarResina();
   if ('contarResina' in d) return hojaContarResina();
   if (d.listoFijo) { const [i, mes] = d.listoFijo.split('|'), f = (S.config.fijos || [])[Number(i)]; if (!f) return;
