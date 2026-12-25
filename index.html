@@ -578,7 +578,8 @@ const fechasOrd = g => {
     S.alumnos.forEach(a => {
       if (a.grupoId !== g.id || !OCUPAN.includes(a.estado)) return;
       const ini = ((S.config || {}).inicios || {})[a.id] || fs[0], seg = sumarDias(ini, 14);
-      if (fs.includes(ini) && !fs.includes(seg)) fs.push(seg);
+      // solo si su día de inicio es la última fecha del grupo (si la segunda clase se movió de día, ya está cargada)
+      if (fs.includes(ini) && !fs.some(x => x > ini) && !fs.includes(seg)) fs.push(seg);
     });
     fs.sort();
   }
