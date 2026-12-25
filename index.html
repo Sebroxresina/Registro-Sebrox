@@ -1626,7 +1626,7 @@ function hojaAlumno(id, grupoId, previo) {
     S.grupos.filter(G => G.nivel === g.nivel).forEach(G => {
       const fs = fechasOrd(G);
       // También las fechas de su grupo de hace menos de 15 días: sirve para quien ya arrancó y todavía le falta la segunda clase
-      fs.filter(x => x >= h || (G.id === actualG && x === actual) || (G.id === g.id && sumarDias(x, 14) >= h)).forEach(x => {
+      fs.filter(x => x >= h || (G.id === actualG && x === actual) || (G.id === g.id && sumarDias(x, 35) >= h)).forEach(x => {
         const ventana = fs.filter(y => y >= x).slice(0, n);
         const oc = Math.max(...ventana.map(y => asistentes(G, y) - (G.id === actualG && fechasBase(a).includes(y) ? 1 : 0)));
         items.push({ G, x, libres: G.cupo - oc });
@@ -1695,6 +1695,7 @@ function hojaCambio(alumnoId, de, modo) {
     <p class="sub">${tarde ? `No arrancó el <b>${diaDe(de)} ${corta(de)}</b> con su grupo (${esc(g.nivel)}, ${horario(g)}). Elegí cuándo arranca: puede ser con otro grupo que tenga clase ese día. Las clases siguientes las sigue con su grupo; si querés dejarlo fijo en otro horario, después usá <b>Pasar a otro grupo</b>.` : `En vez de venir el <b>${diaDe(de)} ${corta(de)}</b> con su grupo (${esc(g.nivel)}, ${horario(g)}), viene:`}</p>
     <form id="f-cambio">
       ${tarde ? `<label class="f">¿A qué clase no vino?<select class="in" name="de" data-no-focus="1">${fechasBase(a).filter(x => x === de || !cambiosDe(a).some(c => c.de === x)).map(x => `<option value="${x}" ${x === de ? 'selected' : ''}>${cap(diaDe(x))} ${corta(x)}</option>`).join('')}</select></label>` : ''}
+      ${!tarde && previo.id ? `<label class="f">¿Qué clase cambia?<select class="in" name="declase" data-no-focus="1">${[...new Set([de, ...fechasBase(a).filter(x => !cambiosDe(a).some(c => c.de === x))])].sort().map(x => `<option value="${x}" ${x === de ? 'selected' : ''}>${cap(diaDe(x))} ${corta(x)}${fechasBase(a).includes(x) ? '' : ' (ya no es una clase suya)'}</option>`).join('')}</select></label>` : ''}
       <label class="f">${tarde ? 'Arranca el' : 'Nueva fecha'}<input class="in" type="date" name="a" value="${esc(previo.a || (tarde ? sumarDias(de, 7) : ''))}" required></label>
       <label class="f">¿Con qué grupo viene ese día?<select class="in" name="grupoId" data-no-focus="1"></select></label>
       <div class="grid2" id="cambio-hora">
@@ -1735,8 +1736,10 @@ function hojaCambio(alumnoId, de, modo) {
       enviar({ action: 'guardarAlumno', data: a }); guardarLocal(); guardarConfig(); pintar(); hojaAlumno(a.id);
       return toast(`Listo: ${a.nombre.split(' ')[0]} empieza el ${diaDe(f.a.value)} ${corta(f.a.value)} y sigue el ${corta(d2)}.`);
     }
-    S.config.cambios = S.config.cambios.filter(x => !(x.alumnoId === a.id && x.de === de));
-    S.config.cambios.push({ id: previo.id || nuevoId('c-'), alumnoId: a.id, de, a: f.a.value, grupoId: gd ? gd.id : '', inicio: gd ? '' : f.inicio.value, fin: gd ? '' : f.fin.value });
+    const deN = f.declase ? f.declase.value : de;
+    if (f.a.value === deN) { toast('Es la misma fecha de siempre.'); return; }
+    S.config.cambios = S.config.cambios.filter(x => !(x.alumnoId === a.id && (x.de === de || x.de === deN)));
+    S.config.cambios.push({ id: previo.id || nuevoId('c-'), alumnoId: a.id, de: deN, a: f.a.value, grupoId: gd ? gd.id : '', inicio: gd ? '' : f.inicio.value, fin: gd ? '' : f.fin.value });
     guardarConfig(); pintar(); hojaAlumno(a.id); toast(`Listo: ${a.nombre.split(' ')[0]} viene el ${diaDe(f.a.value)} ${corta(f.a.value)}.`);
   });
 }
