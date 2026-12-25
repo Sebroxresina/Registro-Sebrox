@@ -1624,7 +1624,8 @@ function hojaAlumno(id, grupoId, previo) {
     const items = [];
     S.grupos.filter(G => G.nivel === g.nivel).forEach(G => {
       const fs = fechasOrd(G);
-      fs.filter(x => x >= h || (G.id === actualG && x === actual)).forEach(x => {
+      // También las fechas de su grupo de hace menos de 15 días: sirve para quien ya arrancó y todavía le falta la segunda clase
+      fs.filter(x => x >= h || (G.id === actualG && x === actual) || (G.id === g.id && sumarDias(x, 14) >= h)).forEach(x => {
         const ventana = fs.filter(y => y >= x).slice(0, n);
         const oc = Math.max(...ventana.map(y => asistentes(G, y) - (G.id === actualG && fechasBase(a).includes(y) ? 1 : 0)));
         items.push({ G, x, libres: G.cupo - oc });
