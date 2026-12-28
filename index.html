@@ -1030,10 +1030,32 @@ function mismoDia(g) {
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.g.inicio.localeCompare(b.g.inicio));
 }
 
+// Intermedio/Avanzado con alumnos: si entre dos clases quedó un salto de más de 15 días, falta una fecha (no puede quedar un mes sin clase)
+function huecos() {
+  const h = hoyISO(), out = [];
+  S.grupos.forEach(g => {
+    if (!['Intermedio', 'Avanzado'].includes(g.nivel) || !conAlumnos(g)) return;
+    const f = fechasOrd(g);
+    for (let i = 0; i + 1 < f.length; i++) {
+      if (f[i + 1] < h) continue;
+      const faltan = [];
+      for (let d = sumarDias(f[i], 14); d < sumarDias(f[i + 1], -3); d = sumarDias(d, 14)) if (d >= h && !fiestaDe(d)) faltan.push(d);
+      faltan.forEach(d => out.push({ g, fecha: d, entre: [f[i], f[i + 1]], choca: S.grupos.find(o => o.id !== g.id && seSolapan(o, g) && fechasOrd(o).includes(d)) }));
+    }
+  });
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+function huecosHTML() {
+  const hs = huecos();
+  if (!hs.length) return '';
+  return `<div class="alert"><b>⚠️ ${hs.length === 1 ? 'A un grupo le falta una clase' : `Faltan ${hs.length} clases`}.</b> Van cada 15 días y quedó un salto:<br>${
+    hs.map(x => `<div class="row" style="margin-top:6px"><span>· <b>${esc(x.g.nivel)}</b> ${esc(diaDe(x.entre[0]))} ${horario(x.g)}: entre el ${corta(x.entre[0])} y el ${corta(x.entre[1])} falta el <b>${diaDe(x.fecha)} ${corta(x.fecha)}</b>${x.choca ? ` (ese día choca con ${esc(x.choca.nivel)} ${horario(x.choca)})` : ''}</span><span class="spacer"></span>${x.choca ? '' : `<button type="button" class="btn sm" data-hueco="${x.g.id}|${x.fecha}">Agregar ${corta(x.fecha)}</button>`}</div>`).join('')
+  }</div>`;
+}
 function choquesHTML() {
-  const ch = choques();
-  if (!ch.length) return '';
-  return `<div class="alert"><b>⚠️ ${ch.length === 1 ? 'Hay 1 choque' : `Hay ${ch.length} choques`} de horario.</b> Dos grupos tienen clase el mismo día a la misma hora:<br>${
+  const ch = choques(), hu = huecosHTML();
+  if (!ch.length) return hu;
+  return hu + `<div class="alert"><b>⚠️ ${ch.length === 1 ? 'Hay 1 choque' : `Hay ${ch.length} choques`} de horario.</b> Dos grupos tienen clase el mismo día a la misma hora:<br>${
     ch.map(c => `· ${diaDe(c.fecha)} ${corta(c.fecha)}: <b>${esc(c.a.nivel)}</b> (${horario(c.a)}) y <b>${esc(c.b.nivel)}</b> (${horario(c.b)})`).join('<br>')
   }<br>Corregí las fechas desde Administración.</div>`;
 }
@@ -3012,6 +3034,9 @@ document.addEventListener('click', e => {
   if (d.clase) { const [gid, f] = d.clase.split('|'); return hojaClase(gid, f); }
   if (d.productos) return hojaProductos(d.productos);
   if (d.insumos) return hojaInsumos();
+  if (d.hueco) { const [gid, f] = d.hueco.split('|'), g = grupoPorId(gid); if (!g) return;
+    g.fechas = [...new Set([...(g.fechas || []), f])].sort(); guardarLocal(); enviar({ action: 'guardarGrupo', data: g }); pintar();
+    return toast(`Listo: ${g.nivel} tiene clase el ${diaDe(f)} ${corta(f)}.`); }
   if (d.cambiarFecha) { const [alId, f] = d.cambiarFecha.split('|'); return hojaCambio(alId, f); }
   if (d.tarde) { const a = S.alumnos.find(x => x.id === d.tarde), f = a && primeraPendiente(a); if (!f) return toast('No tiene clases para correr.'); return hojaCambio(a.id, f, 'tarde'); }
   if (d.pase) return hojaPase(d.pase);
