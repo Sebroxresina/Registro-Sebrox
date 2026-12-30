@@ -1181,7 +1181,7 @@ function conceptoCuota(nivel) {
 }
 const verMovs = () => rol === 'dueño' || !conectado();
 const pagoDelMes = (a, concepto) => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === concepto && (m.fecha || '').slice(0, 7) === hoyISO().slice(0, 7));
-const yaPagoInsc = a => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === 'Inscripción');
+const yaPagoInsc = a => verMovs() && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && ['Inscripción', 'Seña'].includes(m.concepto));   // la seña es la inscripción
 // Botón chico para las listas: "$ Cuota" o el tilde si ya pagó este mes
 function cuotaBtn(a) {
   const g = grupoPorId(a.grupoId);
@@ -1210,7 +1210,7 @@ function hojaCuota(alId) {
     </div>
     ${insc && !(g.nivel === 'Clase a la gorra') && !INTENSIVOS.includes(g.nivel) ? `<div class="card">
       <div class="row"><b style="font-size:15px">Inscripción</b><span class="spacer"></span><b style="font-size:18px">${plata(insc)}</b></div>
-      ${yaPagoInsc(a) ? '<p class="hint" style="margin:6px 0 0">✓ Ya pagó la inscripción.</p>' : `<p class="hint" style="margin:8px 0 6px">¿Pagó también la inscripción?</p><div class="row">${medios('insc')}</div>`}
+      ${yaPagoInsc(a) ? '<p class="hint" style="margin:6px 0 0">✓ Ya pagó la inscripción (seña).</p>' : `<p class="hint" style="margin:8px 0 6px">¿Pagó también la inscripción?</p><div class="row">${medios('insc')}</div>`}
     </div>` : ''}
     <p class="hint">Otro monto (por ejemplo, si pagó la mitad): <button type="button" class="btn sm ghost" data-cobrar="${a.id}">Registrar a mano</button></p>`);
 }
