@@ -74,6 +74,7 @@ h2{font-size:16px;margin:22px 0 8px;color:var(--brown)}
 .alert.ok-alert{border-color:#B9D9B9;background:#EAF4EA;color:#245C2A}
 .btn.pago{background:#EAF4EA;border-color:#B9D9B9;color:#245C2A;font-weight:700}
 .ok-chip{background:#EAF4EA;color:#245C2A}
+.warn-chip{background:#FDEBD3;color:#8A4B08;font-weight:700}
 .iconbtn{appearance:none;border:0;background:none;cursor:pointer;padding:8px;border-radius:10px;min-width:40px;min-height:40px;color:var(--muted)}
 .iconbtn:hover{background:#F3E7D0}
 .cal{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin:8px 0 14px}
@@ -630,11 +631,25 @@ function mesesACobrar(a) {
   const meses = new Set(fechasAlumno(a).map(f => f.slice(0, 7)).filter(m => m <= mesHoy && (!mesAlta || m >= mesAlta)));
   return Math.max(1, meses.size);
 }
+// Intermedio y Avanzado: una cuota cada 2 clases (se paga en la 1.ª, 3.ª, 5.ª…), contando hasta hoy
+const PAGAN_CADA2 = ['Intermedio', 'Avanzado'];
+function cuotasACobrar(a) {
+  const t = a.estado === 'Terminó nivel' ? terminoDe(a) : null, tope = t && t.fecha && t.fecha < hoyISO() ? t.fecha : hoyISO();
+  return Math.max(1, Math.ceil(fechasAlumno(a).filter(f => f <= tope).length / 2));
+}
+// Qué número de clase tiene hoy (0 si hoy no viene) y si hoy le toca pagar
+function claseNroHoy(a) { const i = fechasAlumno(a).indexOf(hoyISO()); return i < 0 ? 0 : i + 1; }
+function tocaPagarHoy(a) {
+  const g = grupoPorId(a.grupoId);
+  if (!g || !OCUPAN.includes(a.estado) || !MENSUALES.includes(g.nivel) || !verMovs()) return 0;
+  const n = claseNroHoy(a); if (!n) return 0;
+  return (PAGAN_CADA2.includes(g.nivel) ? n % 2 === 1 : n === 1) && saldoDe(a) > 0 ? n : 0;
+}
 function esperadoDe(a) {
   const g = grupoPorId(a.grupoId);
   if (!g || !(OCUPAN.includes(a.estado) || a.estado === 'Terminó nivel')) return 0;
   const p = S.config.precios[g.nivel] || { insc: 0, cuota: 0 };
-  const meses = MENSUALES.includes(g.nivel) && !clasesNivel(g) ? mesesACobrar(a) : 1;
+  const meses = !MENSUALES.includes(g.nivel) || clasesNivel(g) ? 1 : PAGAN_CADA2.includes(g.nivel) ? cuotasACobrar(a) : mesesACobrar(a);
   return (Number(p.insc) || 0) + (Number(p.cuota) || 0) * meses;
 }
 const saldoDe = a => Math.max(0, esperadoDe(a) - pagadoDe(a));
@@ -892,6 +907,14 @@ const TODOS = {
   seg: { t: 'Seguimiento de la clase a la gorra', d: 'Ofrecerles el nivel Inicial a los que vinieron', tpl: 'seguimiento', lista: listaSeguimiento },
   vue: { t: 'Vuelven al taller', d: 'Terminaron un nivel y este mes vuelven al siguiente', tpl: 'vuelve', lista: listaVuelven }
 };
+// Agenda: quiénes tienen que pagar hoy (Intermedio/Avanzado en su 1.ª, 3.ª, 5.ª… clase; Inicial en la 1.ª)
+function paganHoyHTML() {
+  const l = S.alumnos.map(a => ({ a, n: tocaPagarHoy(a) })).filter(x => x.n);
+  if (!l.length) return '';
+  return `<h2>Hoy les toca pagar</h2><div class="card" style="padding:4px 14px">${l.map(({ a, n }) => { const g = grupoPorId(a.grupoId); return `<div class="al">
+      <div><div class="nm">${esc(a.nombre)}</div><div class="det">${esc(g.nivel)} · ${horario(g)} · ${n}.ª clase · debe ${plata(saldoDe(a))}</div></div>
+      <div class="acts"><button type="button" class="btn sm pago" data-cuota="${a.id}">$ Cuota</button><button type="button" class="btn sm wa" data-wa="${a.id}">WhatsApp</button></div></div>`; }).join('')}</div>`;
+}
 function todoHTML() {
   const items = Object.entries(TODOS).map(([k, t]) => { const l = t.lista(); return { k, t, total: l.length, pend: l.filter(x => !avisos[x.k]).length }; }).filter(x => x.total);
   if (!items.length) return '';
@@ -1164,8 +1187,9 @@ function cuotaBtn(a) {
   const g = grupoPorId(a.grupoId);
   if (!g || a.estado === 'Baja' || (a.estado === 'Terminó nivel' && !saldoDe(a))) return '';
   const c = conceptoCuota(g.nivel);
-  if (MENSUALES.includes(g.nivel) && pagoDelMes(a, c.concepto)) return `<span class="e-chip ok-chip">✓ ${c.txt} ${mesNombre(hoyISO()).slice(0, 3)}.</span>`;
-  return `<button type="button" class="btn sm pago" data-cuota="${a.id}" aria-label="Registrar ${c.txt.toLowerCase()} de ${esc(a.nombre)}">$ ${c.txt}</button>`;
+  if (MENSUALES.includes(g.nivel) && verMovs() && !saldoDe(a) && S.movs.some(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === c.concepto)) return `<span class="e-chip ok-chip">✓ Al día</span>`;
+  const hoyPaga = tocaPagarHoy(a);
+  return `${hoyPaga ? `<span class="e-chip warn-chip">💲 Hoy paga (${hoyPaga}.ª clase)</span>` : ''}<button type="button" class="btn sm pago" data-cuota="${a.id}" aria-label="Registrar ${c.txt.toLowerCase()} de ${esc(a.nombre)}">$ ${c.txt}</button>`;
 }
 function hojaCuota(alId) {
   const a = S.alumnos.find(x => x.id === alId), g = a && grupoPorId(a.grupoId);
@@ -1198,6 +1222,7 @@ function pagarRapido(alId, tipo, medio) {
   if (!monto) { toast('Ese nivel no tiene precio cargado (Administración → Precios).'); return; }
   const concepto = esInsc ? 'Inscripción' : c.concepto;
   const nota = esInsc ? '' : MENSUALES.includes(g.nivel) ? `Cuota de ${mesNombre(hoyISO())}` : '';
+  if (!seguirSiRepetido(a, concepto, monto, hoyISO())) return;
   guardarMov({ id: nuevoId('m-'), fecha: hoyISO(), tipo: 'ingreso', concepto, monto, medio, nota, alumnoId: a.id, grupoId: a.grupoId });
   pintar();
   toast(`${a.nombre.split(' ')[0]}: ${esInsc ? 'inscripción' : c.txt.toLowerCase()} de ${plata(monto)} registrada (${medio}).`);
@@ -1240,7 +1265,7 @@ function chipEstado(e) { return `<span class="e-chip e-${esc(String(e).split(' '
 function pintarAgenda() {
   pintarCal();
   $('#agenda-choques').innerHTML = choquesHTML();
-  $('#agenda-todo').innerHTML = todoHTML();
+  $('#agenda-todo').innerHTML = paganHoyHTML() + todoHTML();
   $('#agenda-paso').innerHTML = pasoHTML();
   $('#agenda-f').innerHTML = filtrosHTML(['Todos', ...NIVELES], fNivel, 'fn');
   const h = hoyISO(), ch = choques();
@@ -2069,6 +2094,12 @@ function hojaGrupoEditar(id, pre) {
   });
 }
 
+// Si ya hay un cobro igual (mismo alumno, concepto, monto y día), pregunta antes de cargarlo otra vez
+function seguirSiRepetido(a, concepto, monto, fecha) {
+  if (!a || !verMovs()) return true;
+  const ya = S.movs.filter(m => m.tipo === 'ingreso' && m.alumnoId === a.id && m.concepto === concepto && Number(m.monto) === Number(monto) && m.fecha === fecha).length;
+  return !ya || confirm(`Ojo: ya cargaste ${ya === 1 ? 'un cobro igual' : ya + ' cobros iguales'} hoy a ${a.nombre.split(' ')[0]} (${concepto}, ${plata(monto)}).\n\n¿Es otro pago y lo cargo igual?`);
+}
 function guardarMov(m) {
   if (rol === 'dueño' || !conectado()) {
     const i = S.movs.findIndex(x => x.id === m.id);
@@ -2122,6 +2153,7 @@ function hojaMov(tipo, id, alumnoId) {
     const monto = parseInt(f.monto.value.replace(/\D/g, ''), 10) || 0;
     if (!monto) { toast('Poné el monto.'); return; }
     const al = esIn ? S.alumnos.find(x => x.id === f.alumnoId.value) : null;
+    if (!m.id && al && !seguirSiRepetido(al, f.concepto.value, monto, f.fecha.value || hoyISO())) return;
     guardarMov({ id: m.id || nuevoId('m-'), fecha: f.fecha.value || hoyISO(), tipo: m.tipo, concepto: f.concepto.value, monto, medio: f.medio.value,
       nota: f.nota.value.trim(), alumnoId: al ? al.id : '', grupoId: al ? al.grupoId : '' });
     cerrarHoja(); pintar(); toast(esIn ? `Cobro de ${plata(monto)} registrado.` : `Gasto de ${plata(monto)} registrado.`);
